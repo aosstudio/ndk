@@ -17,13 +17,16 @@ cxx=${CXX:-/usr/bin/clang++-21}
 jobs=${JOBS:-10}
 build="$pilot/build/host-llvm"
 prefix="$pilot/stage/host-llvm"
+host_flags="-march=x86-64 -ffile-prefix-map=$pilot=/usr/src/aosstudio-ndk"
 
 cmake -S "$pilot/source/llvm-project/llvm" -B "$build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER="$cc" \
     -DCMAKE_CXX_COMPILER="$cxx" \
     -DCMAKE_INSTALL_PREFIX="$prefix" \
+    -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON \
     -DCLANG_VENDOR=AOSStudio \
+    -DLLVM_APPEND_VC_REV=OFF \
     -DLLVM_ENABLE_PROJECTS='clang;lld' \
     -DLLVM_TARGETS_TO_BUILD='AArch64;ARM;BPF;RISCV;WebAssembly;X86' \
     -DLLVM_PARALLEL_LINK_JOBS=1 \
@@ -42,8 +45,9 @@ cmake -S "$pilot/source/llvm-project/llvm" -B "$build" -G Ninja \
     -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
     -DCLANG_DEFAULT_LINKER=lld \
     -DLLVM_INSTALL_TOOLCHAIN_ONLY=ON \
-    -DCMAKE_CXX_FLAGS="-include cstdint -ffile-prefix-map=$pilot=/usr/src/aosstudio-ndk" \
-    -DCMAKE_C_FLAGS="-ffile-prefix-map=$pilot=/usr/src/aosstudio-ndk"
+    -DCMAKE_CXX_FLAGS="-include cstdint $host_flags" \
+    -DCMAKE_C_FLAGS="$host_flags" \
+    -DCMAKE_ASM_FLAGS="$host_flags"
 
 cmake --build "$build" --parallel "$jobs" --target \
     clang lld llvm-ar llvm-cov llvm-dwp llvm-nm llvm-objcopy llvm-objdump \

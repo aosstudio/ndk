@@ -2,14 +2,13 @@ PYTHON ?= python3
 JOBS ?= 10
 CLANG_FORMAT ?= clang-format-21
 export PYTHON JOBS
+BUILD_COMMON_PYTHON := $(abspath build-common/python)
+export PYTHONPATH := $(BUILD_COMMON_PYTHON)$(if $(PYTHONPATH),:$(PYTHONPATH))
+export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: check fetch build verify
+.PHONY: check fetch build verify package-name
 
-check:
-	shellcheck scripts/*.sh
-	$(PYTHON) -m ruff format --check scripts
-	$(PYTHON) -m ruff check scripts
-	$(PYTHON) -m mypy --strict --scripts-are-modules scripts
+check: check-scripts
 	$(CLANG_FORMAT) --dry-run --Werror tests/jni-app/src/main/jni/greeting.cpp
 
 fetch build verify: | out
@@ -25,3 +24,9 @@ build:
 
 verify:
 	flock out/build.lock $(PYTHON) scripts/verify.py
+
+package-name:
+	@$(PYTHON) scripts/package.py --name
+
+check-scripts: export MYPYPATH := $(BUILD_COMMON_PYTHON)$(if $(MYPYPATH),:$(MYPYPATH))
+include build-common/mk/check.mk

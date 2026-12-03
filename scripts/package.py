@@ -1,11 +1,16 @@
 import argparse
+from datetime import datetime, timezone
 from pathlib import Path
 import shutil
 import stat
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from inputs import ROOT, read_lock
+from inputs import ROOT, SourceLock, read_lock
+
+
+def package_name(lock: SourceLock) -> str:
+    return f"aosstudio-ndk-{lock['revision']}-x86_64-linux-gnu.zip"
 
 
 def package(ndk: Path) -> Path:
@@ -18,7 +23,16 @@ def package(ndk: Path) -> Path:
         raise ValueError(f"Expected NDK {revision} at {ndk}")
     dist = ROOT / "out/dist"
     dist.mkdir(exist_ok=True)
-    filename = f"aosstudio-ndk-{revision}-{lock['host']}.zip"
+    filename = package_name(lock)
+    instant = datetime.fromtimestamp(lock["source_date_epoch"], timezone.utc)
+    timestamp = (
+        instant.year,
+        instant.month,
+        instant.day,
+        instant.hour,
+        instant.minute,
+        instant.second,
+    )
     with TemporaryDirectory(prefix=".package-", dir=dist) as directory:
         archive = Path(directory) / filename
         with ZipFile(archive, "x") as bundle:
@@ -30,11 +44,13 @@ def package(ndk: Path) -> Path:
                     raise ValueError(f"Expected a regular SDK ZIP member: {entry}")
                 info = ZipInfo(
                     (Path(f"ndk-{revision}") / entry.relative_to(ndk)).as_posix(),
-                    date_time=(2025, 7, 8, 0, 0, 0),
+                    date_time=timestamp,
                 )
                 info.compress_type = ZIP_DEFLATED
                 info.compress_level = 4
-                info.external_attr = mode << 16
+                info.external_attr = (
+                    stat.S_IFREG | (0o755 if mode & 0o111 else 0o644)
+                ) << 16
                 info.file_size = entry.stat().st_size
                 with bundle.open(info, "w") as dest, entry.open("rb") as src:
                     shutil.copyfileobj(src, dest, 1024 * 1024)
@@ -45,9 +61,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Package the assembled NDK for SDK Manager."
     )
-    parser.add_argument("ndk", type=Path)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("ndk", type=Path, nargs="?")
+    action.add_argument("--name", action="store_true")
     args = parser.parse_args()
-    print(package(args.ndk))
+    if args.name:
+        print(package_name(read_lock()))
+    else:
+        print(package(args.ndk))
 
 
 if __name__ == "__main__":

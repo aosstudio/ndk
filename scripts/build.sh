@@ -3,6 +3,7 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
+umask 022
 case "$(findmnt -n -o FSTYPE -T out)" in
     tmpfs | ramfs) printf 'Use a disk-backed NDK build directory.\n' >&2; exit 1 ;;
 esac
@@ -12,6 +13,8 @@ printf 'Work directory: %s\n' "$NDK_WORK"
 mkdir -p "$NDK_WORK/tmp"
 export TMPDIR="$NDK_WORK/tmp"
 python=${PYTHON:-python3}
+SOURCE_DATE_EPOCH=$(jq -er '.source_date_epoch' locks/sources.json)
+export SOURCE_DATE_EPOCH LC_ALL=C TZ=UTC
 "$python" scripts/inputs.py --stage "$NDK_WORK"
 bash scripts/build-host.sh
 "$python" scripts/build-sysroot.py
