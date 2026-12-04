@@ -26,7 +26,18 @@ jobs:
       - name: Install cache and checkout dependencies
         run: |
           apt-get update
-          apt-get install --yes --no-install-recommends ca-certificates curl gh git jq python3 util-linux zstd
+          apt-get install --yes --no-install-recommends ca-certificates curl git jq python3 util-linux zstd
+
+          # Debian's gh lacks the --slurp option required by build-common.
+          version=2.106.0
+          bundle="gh_${version}_linux_amd64"
+          archive=$(mktemp)
+          trap 'rm -f -- "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output "$archive" "https://github.com/cli/cli/releases/download/v$version/$bundle.tar.gz"
+          printf '%s  %s\n' a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033 "$archive" \
+            | sha256sum --check
+          tar -xzf "$archive" -C /usr/local/bin --strip-components=2 "$bundle/bin/gh"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
