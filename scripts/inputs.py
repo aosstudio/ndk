@@ -7,8 +7,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import tarfile
-from tempfile import TemporaryDirectory
 from typing import TypedDict
+
+from build_common.fetch import fetch_verified, sha256_file
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "out/inputs"
@@ -23,12 +24,17 @@ class Input(TypedDict, total=False):
     encoding: str
 
 
+class ReleaseAsset(Input):
+    name: str
+
+
 class SourceLock(TypedDict):
     revision: str
     release_name: str
     host: str
     abis: list[str]
     release_manifest: str
+    source_date_epoch: int
     llvm_android_revision: str
     archives: dict[str, Input]
     patches: dict[str, Input]
@@ -38,11 +44,6 @@ class SourceLock(TypedDict):
 def read_lock() -> SourceLock:
     result: SourceLock = json.loads(SOURCES.read_text(encoding="utf-8"))
     return result
-
-
-def sha256(path: Path) -> str:
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def tree_sha256(path: Path) -> str:
@@ -71,47 +72,18 @@ def tree_sha256(path: Path) -> str:
     ).hexdigest()
 
 
-def download(url: str, path: Path) -> None:
-    subprocess.run(
-        [
-            "curl",
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--retry",
-            "3",
-            "--connect-timeout",
-            "30",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--output",
-            str(path),
-            url,
-        ],
-        check=True,
-    )
-
-
 def fetch(destination: Path, entry: Input) -> None:
     if "tree_sha256" in entry:
         digest, expected = tree_sha256, entry["tree_sha256"]
     else:
-        digest, expected = sha256, entry["sha256"]
-    if destination.is_file() and digest(destination) == expected:
-        return
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix=".fetch-", dir=destination.parent) as work:
-        candidate = Path(work) / "download"
-        download(entry["url"], candidate)
-        if entry.get("encoding") == "base64":
-            candidate.write_bytes(b64decode(candidate.read_bytes()))
-        if digest(candidate) != expected:
-            raise ValueError(f"SHA-256 mismatch for {entry['url']}")
-        candidate.replace(destination)
-        print(f"Fetched {destination.name}", flush=True)
+        digest, expected = sha256_file, entry["sha256"]
+    fetch_verified(
+        destination,
+        entry["url"],
+        expected,
+        checksum=digest,
+        transform=b64decode if entry.get("encoding") == "base64" else None,
+    )
 
 
 def fetch_all(downloads: list[tuple[Path, Input]]) -> None:
@@ -130,15 +102,20 @@ def source_member(member: tarfile.TarInfo, target: str) -> tarfile.TarInfo | Non
     return tarfile.data_filter(member, target)
 
 
-def sources(directory: Path | None) -> None:
+def sources(directory: Path | None, *, host_llvm: bool) -> None:
     lock = read_lock()
+    archives = lock["archives"]
+    files = lock["files"]
+    if host_llvm:
+        archives = {"llvm-project.tar.gz": archives["llvm-project.tar.gz"]}
+        files = {}
     fetch_all(
         [
             (CACHE / group / name, entry)
             for group, entries in (
-                ("archives", lock["archives"]),
+                ("archives", archives),
                 ("patches", lock["patches"]),
-                ("files", lock["files"]),
+                ("files", files),
             )
             for name, entry in entries.items()
         ]
@@ -153,13 +130,17 @@ def sources(directory: Path | None) -> None:
         ("bionic.tar.gz", source / "bionic"),
         ("r28c-headers.tar.gz", source / "r28c-public-headers"),
     ):
-        with tarfile.open(CACHE / "archives" / filename) as archive:
-            archive.extractall(target, filter=source_member)
+        if filename in archives:
+            with tarfile.open(CACHE / "archives" / filename) as archive:
+                archive.extractall(target, filter=source_member)
     (llvm,) = source.glob("llvm-project-*")
     llvm.rename(source / "llvm-project")
-    shutil.copytree(
-        CACHE / "files", directory / "intake", ignore=shutil.ignore_patterns(".fetch-*")
-    )
+    if files:
+        shutil.copytree(
+            CACHE / "files",
+            directory / "intake",
+            ignore=shutil.ignore_patterns(".fetch-*"),
+        )
     for filename in lock["patches"]:
         print(f"Applying {filename}", flush=True)
         subprocess.run(
@@ -181,8 +162,9 @@ def main() -> None:
         description="Fetch and stage the pinned r28c sources."
     )
     parser.add_argument("--stage", type=Path)
+    parser.add_argument("--host-llvm", action="store_true")
     args = parser.parse_args()
-    sources(args.stage)
+    sources(args.stage, host_llvm=args.host_llvm)
 
 
 if __name__ == "__main__":

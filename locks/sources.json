@@ -10,6 +10,7 @@
     "riscv64"
   ],
   "release_manifest": "https://android.googlesource.com/platform/manifest/+/12d7cc5b3c9a1b0e66ad7781a7a0898d65e7961a/default.xml",
+  "source_date_epoch": 1752008057,
   "llvm_android_revision": "r530567e",
   "archives": {
     "llvm-project.tar.gz": {

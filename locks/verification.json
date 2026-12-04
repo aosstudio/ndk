@@ -1,9 +1,21 @@
 {
   "sdk_source": {
-    "url": "https://codeload.github.com/aosstudio/sdk/tar.gz/fb3dde149b8c43eb1a81a1075ad92b5b353a3d4e",
-    "sha256": "d7f25a2f4f894978d10beb2f1065e9595fe718e48157efe4653d3759d9601884"
+    "url": "https://codeload.github.com/aosstudio/sdk/tar.gz/42238e4dd2535dae31e551f171a7f4a2592399db",
+    "sha256": "1e6679690707fe2913a0baedeb438839884074ab189d5e219acb2bcc7a9c8fe9"
   },
-  "sdk": "aosstudio-sdk-37.0-linux-x86_64.tar.gz",
-  "jdk": "aosstudio-jdk-21.0.13.1-2-linux-x86_64.tar.gz",
-  "agp": "aosstudio-agp-9.5.2-maven.tar.gz"
+  "sdk": {
+    "name": "aosstudio-sdk-nightly-37.0-x86_64-linux-gnu.tar.gz",
+    "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-nightly-37.0-x86_64-linux-gnu.tar.gz",
+    "sha256": "7d2288f467c98b3ac5accb7857e172f30dd3d648ad025b922a72b72bfe39257a"
+  },
+  "jdk": {
+    "name": "aosstudio-jdk-21.0.13.1-2-x86_64-linux-gnu.tar.gz",
+    "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-x86_64-linux-gnu.tar.gz",
+    "sha256": "2fdcd9dbbba6c80dfd9a96422ce6efefa6b84d2dfb04ff01e59e072872afe9d5"
+  },
+  "agp": {
+    "name": "aosstudio-agp-nightly-9.5.2-maven.tar.gz",
+    "url": "https://github.com/aosstudio/agp/releases/download/latest/aosstudio-agp-nightly-9.5.2-maven.tar.gz",
+    "sha256": "a3905ccab7d5a2d9607d0913a2565d3b7df976921941bb0f76fece0a45754051"
+  }
 }

@@ -33,6 +33,7 @@ if [[ ! -e "$sysroot/usr/lib/$triple/$api/libc.so" ]]; then
     exit 1
 fi
 
+source_map="-ffile-prefix-map=$pilot=/usr/src/aosstudio-ndk"
 common=(
     -G Ninja
     -DCMAKE_BUILD_TYPE=Release
@@ -46,6 +47,9 @@ common=(
     -DCMAKE_C_COMPILER_TARGET="$target"
     -DCMAKE_CXX_COMPILER_TARGET="$target"
     -DCMAKE_ASM_COMPILER_TARGET="$target"
+    -DCMAKE_C_FLAGS="$source_map"
+    -DCMAKE_CXX_FLAGS="$source_map"
+    -DCMAKE_ASM_FLAGS="$source_map"
     -DCMAKE_AR="$llvm/bin/llvm-ar"
     -DCMAKE_RANLIB="$llvm/bin/llvm-ranlib"
     -DCMAKE_STRIP="$llvm/bin/llvm-strip"
@@ -70,8 +74,8 @@ install -m 644 "$work/builtins/lib/linux/$builtins_name" "$resource/$builtins_na
 
 unwind_flags="-rtlib=compiler-rt -unwindlib=none -nostdlib++"
 cmake -S "$sources/runtimes" -B "$work/unwind" "${common[@]}" \
-    -DCMAKE_C_FLAGS=-D_LIBUNWIND_USE_DLADDR=0 \
-    -DCMAKE_CXX_FLAGS=-D_LIBUNWIND_USE_DLADDR=0 \
+    -DCMAKE_C_FLAGS="$source_map -D_LIBUNWIND_USE_DLADDR=0" \
+    -DCMAKE_CXX_FLAGS="$source_map -D_LIBUNWIND_USE_DLADDR=0" \
     -DCMAKE_EXE_LINKER_FLAGS="$unwind_flags" \
     -DLLVM_ENABLE_RUNTIMES=libunwind \
     -DLIBUNWIND_TARGET_TRIPLE="$target" \
@@ -88,7 +92,7 @@ cmake -S "$sources/runtimes" -B "$work/cxx" "${common[@]}" \
     -DCMAKE_INSTALL_PREFIX="$install" \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DANDROID_NATIVE_API_LEVEL="$api" \
-    -DCMAKE_CXX_FLAGS=-DHAS_THREAD_LOCAL \
+    -DCMAKE_CXX_FLAGS="$source_map -DHAS_THREAD_LOCAL" \
     -DCMAKE_EXE_LINKER_FLAGS="$cxx_flags" \
     -DCMAKE_SHARED_LINKER_FLAGS="$cxx_flags" \
     -DLLVM_ENABLE_RUNTIMES='libcxx;libcxxabi' \

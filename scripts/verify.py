@@ -6,12 +6,15 @@ import shutil
 import subprocess
 import sys
 import tarfile
-from tempfile import TemporaryDirectory, mkdtemp
+from tempfile import mkdtemp
 from typing import TypedDict
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_STORED, ZipFile
 
-from inputs import ROOT, Input, download, fetch, fetch_all, read_lock, sha256
+from build_common.fetch import sha256_file
+
+from inputs import ROOT, Input, ReleaseAsset, fetch, fetch_all, read_lock
+from package import package_name
 
 OUT = ROOT / "out"
 CACHE = OUT / "verify-inputs"
@@ -27,22 +30,9 @@ GRADLE_VERIFICATION = "https://schema.gradle.org/dependency-verification"
 
 class VerificationLock(TypedDict):
     sdk_source: Input
-    sdk: str
-    jdk: str
-    agp: str
-
-
-def nightly(repo: str, filename: str) -> Path:
-    asset = CACHE / filename
-    if not asset.is_file():
-        with TemporaryDirectory(dir=CACHE) as work:
-            candidate = Path(work) / filename
-            download(
-                f"https://github.com/aosstudio/{repo}/releases/download/latest/{filename}",
-                candidate,
-            )
-            candidate.replace(asset)
-    return asset
+    sdk: ReleaseAsset
+    jdk: ReleaseAsset
+    agp: ReleaseAsset
 
 
 def add_ndk_to_feed(feed: Path, archive: Path, revision: str) -> None:
@@ -142,7 +132,7 @@ def update_agp_metadata(metadata: Path, agp: Path) -> None:
                 agp / group.replace(".", "/") / name / version / artifact.attrib["name"]
             )
             for checksum in artifact.findall("g:sha256", namespace):
-                checksum.set("value", sha256(file))
+                checksum.set("value", sha256_file(file))
                 checksum.set("origin", "AOSStudio AGP Nightly for this run")
     ET.register_namespace("", GRADLE_VERIFICATION)
     tree.write(metadata, encoding="utf-8", xml_declaration=True)
@@ -297,7 +287,7 @@ def verify_apk(
 def main() -> None:
     lock = read_lock()
     revision, host = lock["revision"], lock["host"]
-    archive = OUT / "dist" / f"aosstudio-ndk-{revision}-{host}.zip"
+    archive = OUT / "dist" / package_name(lock)
     if not archive.is_file():
         raise FileNotFoundError(f"Run make build before verification: {archive}")
     work = Path(mkdtemp(prefix="verify.", dir=OUT))
@@ -306,16 +296,16 @@ def main() -> None:
         (ROOT / "locks/verification.json").read_text()
     )
     sdk_archive = CACHE / "sdk-source.tar.gz"
-    fetch(sdk_archive, records["sdk_source"])
+    releases = {"sdk": records["sdk"], "jdk": records["jdk"], "agp": records["agp"]}
+    fetch_all(
+        [(sdk_archive, records["sdk_source"])]
+        + [(CACHE / entry["name"], entry) for entry in releases.values()]
+    )
     with tarfile.open(sdk_archive) as bundle:
         bundle.extractall(work, filter="data")
     (source,) = work.glob("sdk-*")
-    for repo, filename in (
-        ("sdk", records["sdk"]),
-        ("jdk", records["jdk"]),
-        ("agp", records["agp"]),
-    ):
-        with tarfile.open(nightly(repo, filename)) as bundle:
+    for repo, entry in releases.items():
+        with tarfile.open(CACHE / entry["name"]) as bundle:
             bundle.extractall(work / repo, filter="data")
     sdk_lock = json.loads((source / "locks/release.json").read_text())
     components = sdk_lock["components"]
@@ -345,10 +335,15 @@ def main() -> None:
         check=True,
     )
     ndk = sdk / "ndk" / revision
-    readelf = ndk / "toolchains/llvm/prebuilt" / host / "bin/llvm-readelf"
+    host_tools = ndk / "toolchains/llvm/prebuilt" / host / "bin"
+    readelf = host_tools / "llvm-readelf"
     if not (ndk / "package.xml").is_file():
         raise ValueError(f"SDK Manager did not register NDK {revision}")
     print(f"SDK Manager installed NDK {revision}", flush=True)
+    subprocess.run(
+        ["bash", ROOT / "build-common/scripts/check-x86-64-baseline.sh", host_tools],
+        check=True,
+    )
     verify_cmake(work, ndk, readelf, lock["abis"])
 
     maven = CACHE / "maven"
