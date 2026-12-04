@@ -2,6 +2,10 @@ name: Build
 
 on:
   workflow_dispatch:
+    inputs:
+      host_llvm_run:
+        description: Recover the host LLVM artifact from a completed Build on this branch
+        type: string
 
 permissions:
   contents: read
@@ -19,6 +23,7 @@ jobs:
     runs-on: ubuntu-26.04
     container: docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
     permissions:
+      actions: read
       contents: write
     concurrency:
       group: host-llvm-${{ github.ref }}
@@ -52,8 +57,37 @@ jobs:
           PYTHONPATH: build-common/python
         run: python3 -B scripts/host-llvm-cache.py restore "out/$HOST_LLVM_ASSET"
 
+      - name: Check the LLVM recovery run
+        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_RUN: ${{ inputs.host_llvm_run }}
+        run: |
+          [[ "$RECOVERY_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RECOVERY_RUN" | jq -e \
+            --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" '
+              .event == "workflow_dispatch"
+              and .path == ".github/workflows/build.yml"
+              and .status == "completed"
+              and .head_repository.full_name == $repo
+              and .head_branch == $branch
+            '
+
+      - name: Recover host LLVM
+        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.host_llvm_run }}
+          name: ${{ env.HOST_LLVM_ASSET }}
+          path: out
+
+      - name: Verify recovered LLVM inputs
+        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run != ''
+        run: bash scripts/build.sh check-host-llvm "out/$HOST_LLVM_ASSET"
+
       - name: Install host build dependencies
-        if: steps.restore.outputs.hit != 'true'
+        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run == ''
         run: |
           printf '%s\n' 'deb https://deb.debian.org/debian trixie-backports main' \
             > /etc/apt/sources.list.d/trixie-backports.list
@@ -62,7 +96,7 @@ jobs:
             build-essential clang-21/trixie-backports cmake libzstd-dev ninja-build patch zlib1g-dev
 
       - name: Build and archive host LLVM
-        if: steps.restore.outputs.hit != 'true'
+        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run == ''
         run: make host-llvm HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -73,6 +107,7 @@ jobs:
 
       - name: Store branch LLVM archive
         if: github.ref_type == 'branch' && steps.restore.outputs.hit != 'true'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: build-common/python

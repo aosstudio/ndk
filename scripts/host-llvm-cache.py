@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 import os
 from pathlib import Path
+from time import sleep
 
 from build_common.release_cache import ReleaseCache
 
@@ -20,7 +21,13 @@ def main() -> None:
     )
     archive: Path = args.archive
     if args.operation == "store":
-        cache.store(cache.ensure(), archive.name, archive)
+        release_id = cache.ensure()
+        # A newly created draft can take a few seconds to appear in the list.
+        for delay in (1, 2, 4, 8):
+            if cache.find() == release_id:
+                break
+            sleep(delay)
+        cache.store(release_id, archive.name, archive)
         return
 
     release = cache.find()

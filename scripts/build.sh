@@ -6,14 +6,6 @@ cd "$root"
 umask 022
 mode=$1
 host_archive=$2
-case "$(findmnt -n -o FSTYPE -T out)" in
-    tmpfs | ramfs) printf 'Use a disk-backed NDK build directory.\n' >&2; exit 1 ;;
-esac
-export NDK_WORK
-NDK_WORK=$(mktemp -d "$root/out/build.XXXXXXXX")
-printf 'Work directory: %s\n' "$NDK_WORK"
-mkdir -p "$NDK_WORK/tmp"
-export TMPDIR="$NDK_WORK/tmp"
 python=${PYTHON:-python3}
 SOURCE_DATE_EPOCH=$(jq -er '.source_date_epoch' locks/sources.json)
 export SOURCE_DATE_EPOCH LC_ALL=C TZ=UTC
@@ -22,6 +14,28 @@ host_inputs() {
     jq -cS '{source_date_epoch, llvm: .archives["llvm-project.tar.gz"], patches}' locks/sources.json
     sha256sum scripts/build-host.sh
 }
+
+check_host_inputs() {
+    if ! cmp -s "$1" <(host_inputs); then
+        printf 'Host LLVM inputs differ from %s. Rebuild the archive or remove the stale branch draft asset.\n' \
+            "$host_archive" >&2
+        return 1
+    fi
+}
+
+if [[ $mode == check-host-llvm ]]; then
+    tar --zstd -xOf "$host_archive" host-llvm.inputs | check_host_inputs -
+    exit
+fi
+
+case "$(findmnt -n -o FSTYPE -T out)" in
+    tmpfs | ramfs) printf 'Use a disk-backed NDK build directory.\n' >&2; exit 1 ;;
+esac
+export NDK_WORK
+NDK_WORK=$(mktemp -d "$root/out/build.XXXXXXXX")
+printf 'Work directory: %s\n' "$NDK_WORK"
+mkdir -p "$NDK_WORK/tmp"
+export TMPDIR="$NDK_WORK/tmp"
 
 if [[ $mode == host-llvm ]]; then
     "$python" scripts/inputs.py --stage "$NDK_WORK" --host-llvm
@@ -36,11 +50,7 @@ fi
 if [[ -n $host_archive ]]; then
     mkdir -p "$NDK_WORK/stage"
     tar --zstd --no-same-owner -xf "$host_archive" -C "$NDK_WORK/stage"
-    if ! cmp -s "$NDK_WORK/stage/host-llvm.inputs" <(host_inputs); then
-        printf 'Host LLVM inputs differ from %s. Rebuild the archive or remove the stale branch draft asset.\n' \
-            "$host_archive" >&2
-        exit 1
-    fi
+    check_host_inputs "$NDK_WORK/stage/host-llvm.inputs"
 fi
 "$python" scripts/inputs.py --stage "$NDK_WORK"
 if [[ -z $host_archive ]]; then
