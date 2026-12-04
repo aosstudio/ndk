@@ -11,6 +11,17 @@ The build downloads its pinned inputs to `out/inputs/`. Run `make fetch` to cach
 
 The output is `out/dist/aosstudio-ndk-28.2.13676358-x86_64-linux-gnu.zip`. The compiler remains in the SDK layout's `toolchains/llvm/prebuilt/linux-x86_64` directory. Intermediate files stay in the work directory printed by the build.
 
+## Reuse a host LLVM build
+
+Install `zstd` to build the host compiler separately and pass its archive to the NDK build.
+
+```sh
+make host-llvm JOBS="$(nproc)"
+make build HOST_LLVM=out/host-llvm-x86_64-linux-gnu.tar.zst JOBS="$(nproc)"
+```
+
+The archive contains the installed host tools and Clang resource headers. The NDK build checks the recorded LLVM source, patch and build-script inputs before building the sysroot and Android runtimes. A branch can reuse the archive from its draft Release across builds. Remove its `host-llvm-x86_64-linux-gnu.tar.zst` asset to rebuild after changing the host toolchain, LLVM sources or build options.
+
 ## Verify the ZIP
 
 Install Bubblewrap with user namespaces available, along with CMake, Ninja and GNU Make. Run:

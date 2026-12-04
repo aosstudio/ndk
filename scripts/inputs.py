@@ -102,15 +102,20 @@ def source_member(member: tarfile.TarInfo, target: str) -> tarfile.TarInfo | Non
     return tarfile.data_filter(member, target)
 
 
-def sources(directory: Path | None) -> None:
+def sources(directory: Path | None, *, host_llvm: bool) -> None:
     lock = read_lock()
+    archives = lock["archives"]
+    files = lock["files"]
+    if host_llvm:
+        archives = {"llvm-project.tar.gz": archives["llvm-project.tar.gz"]}
+        files = {}
     fetch_all(
         [
             (CACHE / group / name, entry)
             for group, entries in (
-                ("archives", lock["archives"]),
+                ("archives", archives),
                 ("patches", lock["patches"]),
-                ("files", lock["files"]),
+                ("files", files),
             )
             for name, entry in entries.items()
         ]
@@ -125,13 +130,17 @@ def sources(directory: Path | None) -> None:
         ("bionic.tar.gz", source / "bionic"),
         ("r28c-headers.tar.gz", source / "r28c-public-headers"),
     ):
-        with tarfile.open(CACHE / "archives" / filename) as archive:
-            archive.extractall(target, filter=source_member)
+        if filename in archives:
+            with tarfile.open(CACHE / "archives" / filename) as archive:
+                archive.extractall(target, filter=source_member)
     (llvm,) = source.glob("llvm-project-*")
     llvm.rename(source / "llvm-project")
-    shutil.copytree(
-        CACHE / "files", directory / "intake", ignore=shutil.ignore_patterns(".fetch-*")
-    )
+    if files:
+        shutil.copytree(
+            CACHE / "files",
+            directory / "intake",
+            ignore=shutil.ignore_patterns(".fetch-*"),
+        )
     for filename in lock["patches"]:
         print(f"Applying {filename}", flush=True)
         subprocess.run(
@@ -153,8 +162,9 @@ def main() -> None:
         description="Fetch and stage the pinned r28c sources."
     )
     parser.add_argument("--stage", type=Path)
+    parser.add_argument("--host-llvm", action="store_true")
     args = parser.parse_args()
-    sources(args.stage)
+    sources(args.stage, host_llvm=args.host_llvm)
 
 
 if __name__ == "__main__":

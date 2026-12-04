@@ -6,12 +6,12 @@ BUILD_COMMON_PYTHON := $(abspath build-common/python)
 export PYTHONPATH := $(BUILD_COMMON_PYTHON)$(if $(PYTHONPATH),:$(PYTHONPATH))
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: check fetch build verify package-name
+.PHONY: check fetch host-llvm build verify package-name
 
 check: check-scripts
 	$(CLANG_FORMAT) --dry-run --Werror tests/jni-app/src/main/jni/greeting.cpp
 
-fetch build verify: | out
+fetch host-llvm build verify: | out
 
 out:
 	mkdir -p out
@@ -20,7 +20,10 @@ fetch:
 	flock out/build.lock $(PYTHON) scripts/inputs.py
 
 build:
-	flock out/build.lock bash scripts/build.sh
+	flock out/build.lock bash scripts/build.sh build "$(HOST_LLVM)"
+
+host-llvm:
+	flock out/build.lock bash scripts/build.sh host-llvm "$(or $(HOST_LLVM),out/host-llvm-x86_64-linux-gnu.tar.zst)"
 
 verify:
 	flock out/build.lock $(PYTHON) scripts/verify.py
