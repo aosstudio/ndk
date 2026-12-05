@@ -64,5 +64,4 @@ for abi in "${abis[@]}"; do
 done
 ndk="$NDK_WORK/stage/ndk"
 "$python" scripts/assemble-ndk.py --output "$ndk" "${abis[@]}"
-cp locks/sources.json "$ndk/licenses/source-lock.json"
 "$python" scripts/package.py "$ndk"

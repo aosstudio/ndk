@@ -162,6 +162,7 @@ def verify_apk(
         "HOME": "/mnt/output/home",
         "ANDROID_HOME": "/mnt/sdk",
         "ANDROID_USER_HOME": "/mnt/output/home/.android",
+        "NDK_HOST_PYTHON": "python3",
         "GRADLE_USER_HOME": "/mnt/output/gradle-cache",
         "LC_ALL": "C.UTF-8",
         "TZ": "UTC",

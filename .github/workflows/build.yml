@@ -197,20 +197,9 @@ jobs:
           name: ${{ needs.linux-x86_64.outputs.asset }}
           path: out/dist
 
-      - name: Prepare Nightly asset
-        id: nightly
-        env:
-          BUILD_ASSET: ${{ needs.linux-x86_64.outputs.asset }}
-        run: |
-          asset="out/dist/$BUILD_ASSET"
-          nightly="out/dist/aosstudio-ndk-nightly-${BUILD_ASSET#aosstudio-ndk-}"
-          test -s "$asset"
-          mv -- "$asset" "$nightly"
-          printf 'asset=%s\n' "$nightly" >> "$GITHUB_OUTPUT"
-
       - name: Publish Nightly release
         uses: aosstudio/build-common/actions/publish-nightly@ab761ec845b8f3f53558e25462e55ee77c2f4505
         env:
           GH_TOKEN: ${{ github.token }}
         with:
-          assets: ${{ steps.nightly.outputs.asset }}
+          assets: out/dist/${{ needs.linux-x86_64.outputs.asset }}

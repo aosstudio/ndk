@@ -7,9 +7,9 @@ sudo apt-get install build-essential clang-21/trixie-backports cmake curl jq lib
 make build JOBS="$(nproc)"
 ```
 
-The build downloads its pinned inputs to `out/inputs/`. Run `make fetch` to cache them independently. The source lock records SHA-256 for files and stable archives. For Gitiles generated archives it records a digest over file paths, permissions, contents and symlink targets. The compiler, linker, runtime libraries and link stubs are built locally. The public sysroot headers come from the pinned upstream header tree. The release manifest commit supplies the build and ZIP timestamp. The build remaps local compiler paths, and the ZIP gives executable files mode `0755` and all other files mode `0644`. License notices and the source lock travel with the ZIP.
+The build downloads its pinned inputs to `out/inputs/`. Run `make fetch` to cache them independently. The source lock records SHA-256 for files and stable archives. For Gitiles generated archives it records a digest over file paths, permissions, contents and symlink targets. The compiler, linker, runtime libraries and link stubs are built locally. The public sysroot headers come from the pinned upstream header tree. The release manifest commit supplies the build and ZIP timestamp. The build remaps local compiler paths, and the ZIP gives executable files mode `0755` and all other files mode `0644`. The ZIP includes upstream notices. The source lock is recorded in the repository revision linked from the release.
 
-The output is `out/dist/aosstudio-ndk-28.2.13676358-x86_64-linux-gnu.zip`. The compiler remains in the SDK layout's `toolchains/llvm/prebuilt/linux-x86_64` directory. Intermediate files stay in the work directory printed by the build.
+The output is `out/dist/aosstudio-ndk-28.2.13676358-x86_64-linux-gnu.zip`. Nightly publishes it under the same filename. The compiler remains in the SDK layout's `toolchains/llvm/prebuilt/linux-x86_64` directory. Intermediate files stay in the work directory printed by the build.
 
 ## Reuse a host LLVM build
 
@@ -36,4 +36,4 @@ Verification adds the ZIP to a scratch SDK repository and installs it in the sta
 
 ## Package coverage
 
-The supported native API range is 21–35 for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. Experimental `riscv64` targets API 35. The `ndk-build` launcher uses the host's GNU Make. This package focuses on C/C++ application builds and excludes LLDB, sanitizer runtimes and the API-specific static platform archives.
+The supported native API range is 21–35 for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. Experimental `riscv64` targets API 35. The `ndk-build` launcher uses the host's GNU Make and Python 3. Set `NDK_HOST_PYTHON=python3` when the host provides Python only as `python3`. This package focuses on C/C++ application builds and excludes LLDB, sanitizer runtimes and the API-specific static platform archives.
