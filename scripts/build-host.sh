@@ -17,7 +17,11 @@ cxx=${CXX:-/usr/bin/clang++-21}
 jobs=${JOBS:-10}
 build="$pilot/build/host-llvm"
 prefix="$pilot/stage/host-llvm"
-host_flags="-march=x86-64 -ffile-prefix-map=$pilot=/usr/src/aosstudio-ndk"
+case $NDK_HOST in
+    x86_64-linux-*) host_arch=x86-64 ;;
+    aarch64-linux-*) host_arch=armv8-a ;;
+esac
+host_flags="-march=$host_arch -ffile-prefix-map=$pilot=/usr/src/aosstudio-ndk"
 
 cmake -S "$pilot/source/llvm-project/llvm" -B "$build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
@@ -25,6 +29,7 @@ cmake -S "$pilot/source/llvm-project/llvm" -B "$build" -G Ninja \
     -DCMAKE_CXX_COMPILER="$cxx" \
     -DCMAKE_INSTALL_PREFIX="$prefix" \
     -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON \
+    -DLLVM_HOST_TRIPLE="${NDK_HOST/-linux-/-unknown-linux-}" \
     -DCLANG_VENDOR=AOSStudio \
     -DLLVM_APPEND_VC_REV=OFF \
     -DLLVM_ENABLE_PROJECTS='clang;lld' \

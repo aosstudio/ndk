@@ -23,7 +23,7 @@ build:
 	flock out/build.lock bash scripts/build.sh build "$(HOST_LLVM)"
 
 host-llvm:
-	flock out/build.lock bash scripts/build.sh host-llvm "$(or $(HOST_LLVM),out/host-llvm-x86_64-linux-gnu.tar.zst)"
+	flock out/build.lock bash scripts/build.sh host-llvm "$(HOST_LLVM)"
 
 verify:
 	flock out/build.lock $(PYTHON) scripts/verify.py
