@@ -6,11 +6,12 @@ import stat
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from host import host_triplet
 from inputs import ROOT, SourceLock, read_lock
 
 
 def package_name(lock: SourceLock) -> str:
-    return f"aosstudio-ndk-{lock['revision']}-x86_64-linux-gnu.zip"
+    return f"aosstudio-ndk-{lock['revision']}-{host_triplet()}.zip"
 
 
 def package(ndk: Path) -> Path:
