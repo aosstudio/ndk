@@ -7,10 +7,12 @@ umask 022
 mode=$1
 host_archive=$2
 python=${PYTHON:-python3}
+NDK_HOST=$("$python" scripts/host.py)
 SOURCE_DATE_EPOCH=$(jq -er '.source_date_epoch' locks/sources.json)
-export SOURCE_DATE_EPOCH LC_ALL=C TZ=UTC
+export NDK_HOST SOURCE_DATE_EPOCH LC_ALL=C TZ=UTC
 
 host_inputs() {
+    printf '%s\n' "$NDK_HOST"
     jq -cS '{source_date_epoch, llvm: .archives["llvm-project.tar.gz"], patches}' locks/sources.json
     sha256sum scripts/build-host.sh
 }
@@ -38,6 +40,7 @@ mkdir -p "$NDK_WORK/tmp"
 export TMPDIR="$NDK_WORK/tmp"
 
 if [[ $mode == host-llvm ]]; then
+    host_archive=${host_archive:-out/host-llvm-$NDK_HOST.tar.zst}
     "$python" scripts/inputs.py --stage "$NDK_WORK" --host-llvm
     bash scripts/build-host.sh
     host_inputs > "$NDK_WORK/stage/host-llvm.inputs"
@@ -53,6 +56,10 @@ if [[ -n $host_archive ]]; then
     check_host_inputs "$NDK_WORK/stage/host-llvm.inputs"
 fi
 "$python" scripts/inputs.py --stage "$NDK_WORK"
+if [[ $NDK_HOST == aarch64-* ]]; then
+    patch --batch --forward --fuzz=0 -p1 -d "$NDK_WORK/source/ndk" \
+        < patches/linux-arm64-ndk-build.patch
+fi
 if [[ -z $host_archive ]]; then
     bash scripts/build-host.sh
 fi

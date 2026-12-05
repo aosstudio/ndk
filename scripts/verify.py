@@ -13,6 +13,7 @@ from zipfile import ZIP_STORED, ZipFile
 
 from build_common.fetch import sha256_file
 
+from host import host_triplet
 from inputs import ROOT, Input, ReleaseAsset, fetch, fetch_all, read_lock
 from package import package_name
 
@@ -26,16 +27,22 @@ MACHINES = {
     "riscv64": "RISC-V",
 }
 GRADLE_VERIFICATION = "https://schema.gradle.org/dependency-verification"
+HOST_LOADERS = {
+    "x86_64-linux-gnu": "/lib64/ld-linux-x86-64.so.2",
+    "x86_64-linux-musl": "/lib/ld-musl-x86_64.so.1",
+    "aarch64-linux-gnu": "/lib/ld-linux-aarch64.so.1",
+    "aarch64-linux-musl": "/lib/ld-musl-aarch64.so.1",
+}
 
 
 class VerificationLock(TypedDict):
     sdk_source: Input
-    sdk: ReleaseAsset
-    jdk: ReleaseAsset
+    sdk: dict[str, ReleaseAsset]
+    jdk: dict[str, ReleaseAsset]
     agp: ReleaseAsset
 
 
-def add_ndk_to_feed(feed: Path, archive: Path, revision: str) -> None:
+def add_ndk_to_feed(feed: Path, archive: Path, revision: str, host: str) -> None:
     (feed / archive.name).hardlink_to(archive)
     with archive.open("rb") as stream:
         checksum = hashlib.file_digest(stream, "sha1").hexdigest()
@@ -64,7 +71,9 @@ def add_ndk_to_feed(feed: Path, archive: Path, revision: str) -> None:
         ET.SubElement(complete, "checksum", type="sha1").text = checksum
         ET.SubElement(complete, "url").text = archive.name
         ET.SubElement(choice, "host-os").text = "linux"
-        ET.SubElement(choice, "host-arch").text = "x64"
+        ET.SubElement(choice, "host-arch").text = (
+            "x64" if host.startswith("x86_64-") else "aarch64"
+        )
         tree.write(index, encoding="utf-8", xml_declaration=True)
 
 
@@ -77,6 +86,29 @@ def elf_machine(elf: str) -> str:
         ),
         "",
     )
+
+
+def verify_host_tools(tools: Path, host: str) -> None:
+    elf = subprocess.check_output(
+        ["readelf", "--file-header", "--program-headers", "--wide", tools / "clang"],
+        text=True,
+    )
+    arch = host.split("-", 1)[0]
+    if (
+        elf_machine(elf) != MACHINES["arm64-v8a" if arch == "aarch64" else arch]
+        or f"[Requesting program interpreter: {HOST_LOADERS[host]}]" not in elf
+    ):
+        raise ValueError(f"Clang does not match the expected native host {host}")
+    target = subprocess.check_output(
+        [tools / "clang", "-dumpmachine"], text=True
+    ).strip()
+    if target != host.replace("-linux-", "-unknown-linux-", 1):
+        raise ValueError(f"Clang default target {target} does not match {host}")
+    if arch == "x86_64":
+        subprocess.run(
+            ["bash", ROOT / "build-common/scripts/check-x86-64-baseline.sh", tools],
+            check=True,
+        )
 
 
 def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
@@ -200,6 +232,10 @@ def verify_apk(
         "--",
     ]
     build_tools = "/mnt/sdk/build-tools/36.0.0"
+    # The Gradle distribution's optional native services target glibc.
+    native_options = (
+        ["-Dorg.gradle.native=false"] if host_triplet().endswith("-musl") else []
+    )
     subprocess.run(
         [
             *isolated,
@@ -209,6 +245,7 @@ def verify_apk(
             "--no-build-cache",
             "--dependency-verification",
             "strict",
+            *native_options,
             "-Dorg.gradle.vfs.watch=false",
             "-Duser.home=/mnt/output/home",
             f"-Pandroid.aapt2FromMavenOverride={build_tools}/aapt2",
@@ -287,7 +324,8 @@ def verify_apk(
 
 def main() -> None:
     lock = read_lock()
-    revision, host = lock["revision"], lock["host"]
+    revision, toolchain_dir = lock["revision"], lock["host"]
+    host = host_triplet()
     archive = OUT / "dist" / package_name(lock)
     if not archive.is_file():
         raise FileNotFoundError(f"Run make build before verification: {archive}")
@@ -297,7 +335,11 @@ def main() -> None:
         (ROOT / "locks/verification.json").read_text()
     )
     sdk_archive = CACHE / "sdk-source.tar.gz"
-    releases = {"sdk": records["sdk"], "jdk": records["jdk"], "agp": records["agp"]}
+    releases = {
+        "sdk": records["sdk"][host],
+        "jdk": records["jdk"][host],
+        "agp": records["agp"],
+    }
     fetch_all(
         [(sdk_archive, records["sdk_source"])]
         + [(CACHE / entry["name"], entry) for entry in releases.values()]
@@ -310,9 +352,12 @@ def main() -> None:
             bundle.extractall(work / repo, filter="data")
     sdk_lock = json.loads((source / "locks/release.json").read_text())
     components = sdk_lock["components"]
+    cmdline_name = components["cmdline-tools"]["name"].replace(
+        "-x86_64-linux-gnu.zip", f"-{host}.zip"
+    )
     feed = work / "sdk/feed"
-    add_ndk_to_feed(feed, archive, revision)
-    with ZipFile(feed / components["cmdline-tools"]["name"]) as bundle:
+    add_ndk_to_feed(feed, archive, revision, host)
+    with ZipFile(feed / cmdline_name) as bundle:
         bundle.extractall(work / "bootstrap")
     manager = work / "bootstrap/cmdline-tools"
     (manager / "bin/sdkmanager").chmod(0o755)
@@ -336,15 +381,12 @@ def main() -> None:
         check=True,
     )
     ndk = sdk / "ndk" / revision
-    host_tools = ndk / "toolchains/llvm/prebuilt" / host / "bin"
+    host_tools = ndk / "toolchains/llvm/prebuilt" / toolchain_dir / "bin"
     readelf = host_tools / "llvm-readelf"
     if not (ndk / "package.xml").is_file():
         raise ValueError(f"SDK Manager did not register NDK {revision}")
     print(f"SDK Manager installed NDK {revision}", flush=True)
-    subprocess.run(
-        ["bash", ROOT / "build-common/scripts/check-x86-64-baseline.sh", host_tools],
-        check=True,
-    )
+    verify_host_tools(host_tools, host)
     verify_cmake(work, ndk, readelf, lock["abis"])
 
     maven = CACHE / "maven"

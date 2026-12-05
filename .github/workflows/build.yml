@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       host_llvm_run:
-        description: Recover the host LLVM artifact from a completed Build on this branch
+        description: Recover missing host LLVM artifacts from a completed Build on this branch
         type: string
 
 permissions:
@@ -14,176 +14,60 @@ defaults:
   run:
     shell: bash
 
-env:
-  HOST_LLVM_ASSET: host-llvm-x86_64-linux-gnu.tar.zst
-
 jobs:
-  host-llvm:
-    name: Build host LLVM
+  prepare-cache:
+    name: Prepare branch LLVM cache
+    if: github.ref_type == 'branch'
     runs-on: ubuntu-26.04
-    container: docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
     permissions:
-      actions: read
       contents: write
     concurrency:
-      group: host-llvm-${{ github.ref }}
+      group: ndk-llvm-cache-${{ github.ref }}
     steps:
-      - name: Install cache and checkout dependencies
-        run: |
-          apt-get update
-          apt-get install --yes --no-install-recommends ca-certificates curl git jq python3 util-linux zstd
-
-          # Debian's gh lacks the --slurp option required by build-common.
-          version=2.106.0
-          bundle="gh_${version}_linux_amd64"
-          archive=$(mktemp)
-          trap 'rm -f -- "$archive"' EXIT
-          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
-            --output "$archive" "https://github.com/cli/cli/releases/download/v$version/$bundle.tar.gz"
-          printf '%s  %s\n' a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033 "$archive" \
-            | sha256sum --check
-          tar -xzf "$archive" -C /usr/local/bin --strip-components=2 "$bundle/bin/gh"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: true
 
-      - name: Restore branch LLVM archive
-        id: restore
-        if: github.ref_type == 'branch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PYTHONPATH: build-common/python
-        run: python3 -B scripts/host-llvm-cache.py restore "out/$HOST_LLVM_ASSET"
-
-      - name: Check the LLVM recovery run
-        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RECOVERY_RUN: ${{ inputs.host_llvm_run }}
-        run: |
-          [[ "$RECOVERY_RUN" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RECOVERY_RUN" | jq -e \
-            --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" '
-              .event == "workflow_dispatch"
-              and .path == ".github/workflows/build.yml"
-              and .status == "completed"
-              and .head_repository.full_name == $repo
-              and .head_branch == $branch
-            '
-
-      - name: Recover host LLVM
-        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.host_llvm_run }}
-          name: ${{ env.HOST_LLVM_ASSET }}
-          path: out
-
-      - name: Verify recovered LLVM inputs
-        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run != ''
-        run: bash scripts/build.sh check-host-llvm "out/$HOST_LLVM_ASSET"
-
-      - name: Install host build dependencies
-        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run == ''
-        run: |
-          printf '%s\n' 'deb https://deb.debian.org/debian trixie-backports main' \
-            > /etc/apt/sources.list.d/trixie-backports.list
-          apt-get update
-          apt-get install --yes --no-install-recommends \
-            build-essential clang-21/trixie-backports cmake libzstd-dev ninja-build patch zlib1g-dev
-
-      - name: Build and archive host LLVM
-        if: steps.restore.outputs.hit != 'true' && inputs.host_llvm_run == ''
-        run: make host-llvm HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: out/${{ env.HOST_LLVM_ASSET }}
-          archive: false
-          if-no-files-found: error
-
-      - name: Store branch LLVM archive
-        if: github.ref_type == 'branch' && steps.restore.outputs.hit != 'true'
+      - name: Prepare the branch draft
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: build-common/python
-        run: python3 -B scripts/host-llvm-cache.py store "out/$HOST_LLVM_ASSET"
+        run: python3 -B scripts/host-llvm-cache.py prepare
 
-  linux-x86_64:
-    name: Build Android runtimes and package the NDK
-    needs: host-llvm
-    runs-on: ubuntu-26.04
-    container: docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
-    outputs:
-      asset: ${{ steps.build.outputs.asset }}
-    steps:
-      - name: Install packaging and cross-compilation dependencies
-        run: |
-          apt-get update
-          apt-get install --yes --no-install-recommends \
-            ca-certificates cmake curl git jq libgcc-s1 libstdc++6 libzstd1 make \
-            ninja-build patch python3 util-linux zlib1g zstd
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ env.HOST_LLVM_ASSET }}
-          path: out
-
-      - name: Build the NDK
-        id: build
-        run: |
-          make build HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
-          printf 'asset=%s\n' "$(make --no-print-directory package-name)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.build.outputs.asset }}
-          path: out/dist/${{ steps.build.outputs.asset }}
-          compression-level: 0
-          if-no-files-found: error
-
-  verify:
-    needs: linux-x86_64
-    runs-on: ubuntu-26.04
-    container:
-      image: docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
-      # Bubblewrap creates its own namespaces and mounts a fresh /proc.
-      options: >-
-        --security-opt seccomp=unconfined
-        --security-opt apparmor=unconfined
-        --security-opt systempaths=unconfined
-    steps:
-      - name: Install host verification dependencies
-        run: |
-          apt-get update
-          apt-get install --yes --no-install-recommends \
-            binutils bubblewrap ca-certificates cmake curl debianutils file git libzstd1 \
-            make ninja-build python3 util-linux zlib1g
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.linux-x86_64.outputs.asset }}
-          path: out/dist
-
-      - name: Install the NDK and build JNI samples
-        run: make verify
+  target:
+    name: ${{ matrix.host }}
+    needs: prepare-cache
+    if: ${{ !cancelled() && (needs.prepare-cache.result == 'success' || needs.prepare-cache.result == 'skipped') }}
+    permissions:
+      actions: read
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: x86_64-linux-gnu
+            runner: ubuntu-26.04
+            image: docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
+          - host: x86_64-linux-musl
+            runner: ubuntu-26.04
+            image: docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          - host: aarch64-linux-gnu
+            runner: ubuntu-26.04-arm
+            image: docker.io/library/debian:trixie-20261123-slim@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b
+          - host: aarch64-linux-musl
+            runner: ubuntu-26.04-arm
+            image: docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29
+    uses: ./.github/workflows/build-host.yml
+    with:
+      host: ${{ matrix.host }}
+      runner: ${{ matrix.runner }}
+      image: ${{ matrix.image }}
+      recovery-run: ${{ inputs.host_llvm_run }}
 
   publish:
-    needs: [linux-x86_64, verify]
+    needs: target
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
@@ -191,15 +75,29 @@ jobs:
     concurrency:
       group: nightly-release
     steps:
-      - name: Download build artifact
+      - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.linux-x86_64.outputs.asset }}
+          pattern: aosstudio-ndk-*.zip
           path: out/dist
+          merge-multiple: true
+
+      - name: Prepare Nightly assets
+        id: nightly
+        run: |
+          shopt -s nullglob
+          assets=()
+          for host in x86_64-linux-gnu x86_64-linux-musl aarch64-linux-gnu aarch64-linux-musl; do
+            packages=(out/dist/aosstudio-ndk-*-"$host".zip)
+            test "${#packages[@]}" -eq 1
+            test -s "${packages[0]}"
+            assets+=("${packages[0]}")
+          done
+          printf '%s\n' 'assets<<EOF' "${assets[@]}" 'EOF' >> "$GITHUB_OUTPUT"
 
       - name: Publish Nightly release
-        uses: aosstudio/build-common/actions/publish-nightly@ab761ec845b8f3f53558e25462e55ee77c2f4505
+        uses: aosstudio/build-common/actions/publish-nightly@ab761ec845b8f3f53558e25462e55e77c2f4505
         env:
           GH_TOKEN: ${{ github.token }}
         with:
-          assets: out/dist/${{ needs.linux-x86_64.outputs.asset }}
+          assets: ${{ steps.nightly.outputs.assets }}
