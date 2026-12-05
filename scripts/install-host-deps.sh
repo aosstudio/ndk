@@ -8,6 +8,11 @@ mode=$1
 case $ID in
     debian)
         if [ "$mode" = host-llvm ]; then
+            # The slim image needs the system CA bundle before it can use HTTPS.
+            if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+                apt-get update
+                apt-get install --yes --no-install-recommends ca-certificates
+            fi
             printf '%s\n' 'deb https://deb.debian.org/debian trixie-backports main' \
                 > /etc/apt/sources.list.d/trixie-backports.list
         fi
