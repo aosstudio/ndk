@@ -29,22 +29,22 @@
     "x86_64-linux-gnu": {
       "name": "aosstudio-jdk-21.0.13.1-2-x86_64-linux-gnu.tar.gz",
       "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-x86_64-linux-gnu.tar.gz",
-      "sha256": "2fdcd9dbbba6c80dfd9a96422ce6efefa6b84d2dfb04ff01e59e072872afe9d5"
+      "sha256": "8f00f0ccd3a0d5fa5374a9de12baf199b119b0228ae1370c38ffb36f0a789333"
     },
     "x86_64-linux-musl": {
       "name": "aosstudio-jdk-21.0.13.1-2-x86_64-linux-musl.tar.gz",
       "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-x86_64-linux-musl.tar.gz",
-      "sha256": "d2f06e59ee47761a24f9b98681e7e9399ce3c4ba3f127754513621de2054c390"
+      "sha256": "648aed362b90889a60f52c9d33fbd2605d8d3eeaf931445bc3a53698aaa76f1c"
     },
     "aarch64-linux-gnu": {
       "name": "aosstudio-jdk-21.0.13.1-2-aarch64-linux-gnu.tar.gz",
       "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-aarch64-linux-gnu.tar.gz",
-      "sha256": "6300d96560c3a2fccccc537feff4b252094cdf04df8b878c8ba65b6ca34f3961"
+      "sha256": "3c3ad40acfc012b0d4ca32ab8701611b3413d741f557359e0f35db6f7de31674"
     },
     "aarch64-linux-musl": {
       "name": "aosstudio-jdk-21.0.13.1-2-aarch64-linux-musl.tar.gz",
       "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-aarch64-linux-musl.tar.gz",
-      "sha256": "6f3ecf5f9afedcdf4e8e8e1c7ec3d854106102b8d18a5056b942770d10bf4e4c"
+      "sha256": "5100c0b332d43f4543383872d1bcd73fc8b0df9acfac2e50842bde85b5f90e77"
     }
   },
   "agp": {
