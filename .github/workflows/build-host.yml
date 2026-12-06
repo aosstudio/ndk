@@ -31,6 +31,7 @@ jobs:
     permissions:
       actions: read
       contents: write
+      packages: write
     concurrency:
       group: ndk-host-llvm-${{ github.ref }}-${{ inputs.host }}
     steps:
@@ -74,19 +75,21 @@ jobs:
 
       - name: Verify recovered LLVM inputs
         if: steps.restore.outputs.hit != 'true' && inputs.recovery-run != ''
-        run: |
-          docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work \
-            --env NDK_HOST --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
-              sh scripts/install-host-deps.sh check-host-llvm
-              PYTHONPATH=build-common/python bash scripts/build.sh check-host-llvm "out/$HOST_LLVM_ASSET"
-            '
+        run: bash scripts/build.sh check-host-llvm "out/$HOST_LLVM_ASSET"
+
+      - uses: ./build-common/actions/setup-oras
+        id: oras
+        if: steps.restore.outputs.hit != 'true' && inputs.recovery-run == ''
+        continue-on-error: true
 
       - name: Build and archive host LLVM
         if: steps.restore.outputs.hit != 'true' && inputs.recovery-run == ''
+        env:
+          ORAS_SETUP_OUTCOME: ${{ steps.oras.outcome }}
         run: |
           mkdir -p out
-          docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work \
-            --env NDK_HOST --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
+          bash scripts/run-build-container.sh \
+            --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
               sh scripts/install-host-deps.sh host-llvm
               make host-llvm HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
             '
@@ -113,6 +116,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     permissions:
       contents: read
+      packages: write
     outputs:
       asset: ${{ steps.build.outputs.asset }}
     steps:
@@ -126,11 +130,17 @@ jobs:
           name: ${{ env.HOST_LLVM_ASSET }}
           path: out
 
+      - uses: ./build-common/actions/setup-oras
+        id: oras
+        continue-on-error: true
+
       - name: Build the NDK
         id: build
+        env:
+          ORAS_SETUP_OUTCOME: ${{ steps.oras.outcome }}
         run: |
-          docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work \
-            --env NDK_HOST --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
+          bash scripts/run-build-container.sh \
+            --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
               sh scripts/install-host-deps.sh build
               make build HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
             '
@@ -154,6 +164,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     permissions:
       contents: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -165,9 +176,15 @@ jobs:
           name: ${{ needs.package.outputs.asset }}
           path: out/dist
 
+      - uses: ./build-common/actions/setup-oras
+        id: oras
+        continue-on-error: true
+
       - name: Verify SDK Manager, CMake and ndk-build
+        env:
+          ORAS_SETUP_OUTCOME: ${{ steps.oras.outcome }}
         run: |
-          docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work --env NDK_HOST \
+          bash scripts/run-build-container.sh \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             --security-opt systempaths=unconfined --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
               sh scripts/install-host-deps.sh verify

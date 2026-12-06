@@ -43,6 +43,7 @@ jobs:
     permissions:
       actions: read
       contents: write
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -96,7 +97,7 @@ jobs:
           printf '%s\n' 'assets<<EOF' "${assets[@]}" 'EOF' >> "$GITHUB_OUTPUT"
 
       - name: Publish Nightly release
-        uses: aosstudio/build-common/actions/publish-nightly@ab761ec845b8f3f53558e25462e55e77c2f4505
+        uses: aosstudio/build-common/actions/publish-nightly@eed94f3f2de77751aa84492a862b54f0acf0f0f6
         env:
           GH_TOKEN: ${{ github.token }}
         with:

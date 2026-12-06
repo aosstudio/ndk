@@ -5,11 +5,9 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 umask 022
 mode=$1
-host_archive=$2
+host_archive=${2:-}
 python=${PYTHON:-python3}
-NDK_HOST=$("$python" scripts/host.py)
-SOURCE_DATE_EPOCH=$(jq -er '.source_date_epoch' locks/sources.json)
-export NDK_HOST SOURCE_DATE_EPOCH LC_ALL=C TZ=UTC
+export LC_ALL=C TZ=UTC
 
 host_inputs() {
     printf '%s\n' "$NDK_HOST"
@@ -25,10 +23,19 @@ check_host_inputs() {
     fi
 }
 
+if [[ $mode == host-llvm-inputs ]]; then
+    host_inputs
+    exit
+fi
 if [[ $mode == check-host-llvm ]]; then
+    NDK_HOST=${NDK_HOST:-$("$python" scripts/host.py)}
     tar --zstd -xOf "$host_archive" host-llvm.inputs | check_host_inputs -
     exit
 fi
+
+NDK_HOST=$("$python" scripts/host.py)
+SOURCE_DATE_EPOCH=$(jq -er '.source_date_epoch' locks/sources.json)
+export NDK_HOST SOURCE_DATE_EPOCH
 
 case "$(findmnt -n -o FSTYPE -T out)" in
     tmpfs | ramfs) printf 'Use a disk-backed NDK build directory.\n' >&2; exit 1 ;;
