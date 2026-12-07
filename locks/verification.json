@@ -12,7 +12,7 @@
     "x86_64-linux-musl": {
       "name": "aosstudio-sdk-37.0-x86_64-linux-musl.tar.gz",
       "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-x86_64-linux-musl.tar.gz",
-      "sha256": "115ff7765fd0ac3adf09bd79f6b29a6e1f8694952220b8fab0f0"
+      "sha256": "115ff7765fd0ac3adf09bd79f6b29a6e1f86944d5c1d6f1514952220b8fab0f0"
     },
     "aarch64-linux-gnu": {
       "name": "aosstudio-sdk-37.0-aarch64-linux-gnu.tar.gz",
