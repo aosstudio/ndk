@@ -60,6 +60,12 @@ jobs:
           - host: aarch64-linux-musl
             runner: ubuntu-26.04-arm
             image: docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29
+          - host: aarch64-macos
+            runner: xcode-27
+            image: ''
+          - host: x86_64-macos
+            runner: xcode-27
+            image: ''
     uses: ./.github/workflows/build-host.yml
     with:
       host: ${{ matrix.host }}
@@ -88,7 +94,7 @@ jobs:
         run: |
           shopt -s nullglob
           assets=()
-          for host in x86_64-linux-gnu x86_64-linux-musl aarch64-linux-gnu aarch64-linux-musl; do
+          for host in x86_64-linux-gnu x86_64-linux-musl aarch64-linux-gnu aarch64-linux-musl aarch64-macos x86_64-macos; do
             packages=(out/dist/aosstudio-ndk-*-"$host".zip)
             test "${#packages[@]}" -eq 1
             test -s "${packages[0]}"

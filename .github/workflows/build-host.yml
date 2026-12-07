@@ -1,4 +1,4 @@
-name: Build one Linux host ABI
+name: Build one host ABI
 
 on:
   workflow_call:
@@ -23,6 +23,7 @@ env:
   NDK_HOST: ${{ inputs.host }}
   BUILD_IMAGE: ${{ inputs.image }}
   HOST_LLVM_ASSET: host-llvm-${{ inputs.host }}.tar.zst
+  DEVELOPER_DIR: ${{ endsWith(inputs.host, '-macos') && '/Applications/Xcode_27.2.app/Contents/Developer' || '' }}
 
 jobs:
   host-llvm:
@@ -39,6 +40,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: endsWith(inputs.host, '-macos')
+        with:
+          python-version: '3.13'
+
+      - name: Prepare macOS tools
+        if: endsWith(inputs.host, '-macos')
+        run: brew install cmake jq ninja zstd
 
       - name: Restore branch LLVM archive
         id: restore
@@ -88,11 +98,15 @@ jobs:
           ORAS_SETUP_OUTCOME: ${{ steps.oras.outcome }}
         run: |
           mkdir -p out
-          bash scripts/run-build-container.sh \
-            --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
-              sh scripts/install-host-deps.sh host-llvm
-              make host-llvm HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
-            '
+          if [[ $NDK_HOST == *-macos ]]; then
+            make host-llvm HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(sysctl -n hw.logicalcpu)"
+          else
+            bash scripts/run-build-container.sh \
+              --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
+                sh scripts/install-host-deps.sh host-llvm
+                make host-llvm HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
+              '
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -125,6 +139,15 @@ jobs:
           persist-credentials: false
           submodules: true
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: endsWith(inputs.host, '-macos')
+        with:
+          python-version: '3.13'
+
+      - name: Prepare macOS tools
+        if: endsWith(inputs.host, '-macos')
+        run: brew install cmake jq ninja zstd
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ env.HOST_LLVM_ASSET }}
@@ -139,11 +162,15 @@ jobs:
         env:
           ORAS_SETUP_OUTCOME: ${{ steps.oras.outcome }}
         run: |
-          bash scripts/run-build-container.sh \
-            --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
-              sh scripts/install-host-deps.sh build
-              make build HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
-            '
+          if [[ $NDK_HOST == *-macos ]]; then
+            make build HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(sysctl -n hw.logicalcpu)"
+          else
+            bash scripts/run-build-container.sh \
+              --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
+                sh scripts/install-host-deps.sh build
+                make build HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
+              '
+          fi
           shopt -s nullglob
           assets=(out/dist/aosstudio-ndk-*-"$NDK_HOST".zip)
           test "${#assets[@]}" -eq 1
@@ -171,6 +198,16 @@ jobs:
           persist-credentials: false
           submodules: true
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: endsWith(inputs.host, '-macos')
+        with:
+          python-version: '3.13'
+          architecture: ${{ inputs.host == 'x86_64-macos' && 'x64' || 'arm64' }}
+
+      - name: Prepare macOS tools
+        if: endsWith(inputs.host, '-macos')
+        run: brew install cmake make ninja
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.package.outputs.asset }}
@@ -184,9 +221,18 @@ jobs:
         env:
           ORAS_SETUP_OUTCOME: ${{ steps.oras.outcome }}
         run: |
-          bash scripts/run-build-container.sh \
-            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-            --security-opt systempaths=unconfined --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
-              sh scripts/install-host-deps.sh verify
-              make verify
-            '
+          if [[ $NDK_HOST == *-macos ]]; then
+            architecture=${NDK_HOST%-macos}
+            if [[ $architecture == aarch64 ]]; then
+              architecture=arm64
+            fi
+            printf -v python_command '%q ' /usr/bin/arch "-$architecture" "$pythonLocation/bin/python"
+            make verify PYTHON="$python_command"
+          else
+            bash scripts/run-build-container.sh \
+              --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+              --security-opt systempaths=unconfined --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
+                sh scripts/install-host-deps.sh verify
+                make verify
+              '
+          fi

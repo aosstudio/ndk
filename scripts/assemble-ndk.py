@@ -15,7 +15,7 @@ STAGE = WORK / "stage"
 SOURCE = WORK / "source/ndk"
 LOCK = read_lock()
 REVISION = LOCK["revision"]
-HOST = LOCK["host"]
+HOST = "darwin-x86_64" if os.environ["NDK_HOST"].endswith("-macos") else LOCK["host"]
 
 
 class AbiInfo(TypedDict):
@@ -162,7 +162,12 @@ def assemble(ndk: Path, requested: list[str]) -> None:
 
     shutil.copytree(SOURCE / "build", ndk / "build")
     wrapper = ndk / "ndk-build"
-    wrapper.write_text('#!/bin/sh\nexec "$(dirname "$0")/build/ndk-build" "$@"\n')
+    make_environment = (
+        'export GNUMAKE="${GNUMAKE:-gmake}"\n' if HOST == "darwin-x86_64" else ""
+    )
+    wrapper.write_text(
+        f'#!/bin/sh\n{make_environment}exec "$(dirname "$0")/build/ndk-build" "$@"\n'
+    )
     wrapper.chmod(0o755)
     major, minor, _ = REVISION.split(".")
     (ndk / "build/core/version.mk").write_text(
