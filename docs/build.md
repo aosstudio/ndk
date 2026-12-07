@@ -1,4 +1,6 @@
-# Build the Linux NDK
+# Build the NDK
+
+## Linux
 
 Use a disk-backed checkout in Debian 13 for glibc or Alpine 3.24 for musl. Both support native builds on x86-64 and ARM64. Initialize `build-common` with `git submodule update --init`. Run the dependency installer as root inside the build container. Allow about 12 GiB of free disk space for the build and separate space for verification.
 
@@ -10,6 +12,22 @@ make build JOBS="$(nproc)"
 The build downloads its pinned inputs to `out/inputs/`. Run `make fetch` to cache them independently. The source lock records SHA-256 for files and stable archives. For Gitiles generated archives it records a digest over file paths, permissions, contents and symlink targets. The compiler, linker, runtime libraries and link stubs are built locally. The public sysroot headers come from the pinned upstream header tree. The release manifest commit supplies the build and ZIP timestamp. The build remaps local compiler paths, and the ZIP gives executable files mode `0755` and all other files mode `0644`. The ZIP includes upstream notices. The source lock is recorded in the repository revision linked from the release.
 
 The output is `out/dist/aosstudio-ndk-28.2.13676358-<host-triplet>.zip`. The host triplet comes from the build environment. Set `NDK_HOST` to assert the ABI when using a container. Nightly publishes each ZIP under its original filename. All four Linux packages use the r28 SDK layout's `toolchains/llvm/prebuilt/linux-x86_64` path for CMake and AGP compatibility. The binaries in that path are native to the host named in the ZIP filename. Intermediate files stay in the work directory printed by the build.
+
+## macOS
+
+Use Xcode 27.2, Python 3.13 or later, CMake, Ninja, GNU Make (`gmake`), jq and Zstandard. Run the build from a disk-backed checkout. On Apple Silicon, setting `NDK_HOST=x86_64-macos` cross-compiles host LLVM with native TableGen tools. Building the Android runtimes and running verification for that package uses Rosetta to execute the Intel LLVM tools.
+
+```sh
+gmake build JOBS="$(sysctl -n hw.logicalcpu)"
+gmake host-llvm NDK_HOST=x86_64-macos JOBS="$(sysctl -n hw.logicalcpu)"
+gmake build NDK_HOST=x86_64-macos HOST_LLVM=out/host-llvm-x86_64-macos.tar.zst
+```
+
+Both macOS packages use `toolchains/llvm/prebuilt/darwin-x86_64`, the path expected by r28 CMake, AGP and ndk-build. Each archive contains LLVM executables for the architecture identified by its filename. The deployment target is macOS 12. The build uses the SDK's zlib for host LLVM on macOS. Zstandard compresses the separate host LLVM cache archive.
+
+## Select GitHub Actions build targets
+
+Run the Build workflow manually to choose host ABIs. It selects `x86_64-linux-gnu` by default. To build another subset, change the selected ABIs or choose `all` to build all six. A run on `main` updates the Nightly ZIPs for the selected ABIs once all of them pass verification. ZIPs for other ABIs stay available on the Nightly release.
 
 ## Reuse a host LLVM build
 
@@ -26,14 +44,18 @@ If a completed Build uploaded the LLVM artifact before its branch cache write fa
 
 ## Verify the ZIP
 
-Use a verification container with Bubblewrap user namespaces available. Run the dependency installer as root inside it:
+On Linux, use a verification container with Bubblewrap user namespaces available. Run the dependency installer as root inside it:
 
 ```sh
 sh scripts/install-host-deps.sh verify
 make verify
 ```
 
-Verification selects the SDK and JDK for the native host. It adds the ZIP to a scratch SDK repository and installs it in the standard side-by-side NDK directory. It checks the host toolchain's ELF architecture and loader and applies the x86-64 ISA baseline check on x86-64. CMake builds all five Android target ABIs with both shared and static libc++. AGP and `ndk-build` build an x86-64 JNI APK in a network-isolated sandbox. The APK check covers its v2 signature, JNI symbol, C++ runtime, and 16 KiB page alignment. The verification lock pins the SDK, JDK and AGP Nightlies by SHA-256.
+On macOS, run `gmake verify` with Python matching the NDK architecture. CI uses Xcode 27.2 on the `xcode-27` runner. macOS verification uses the system sandbox and checks the Mach-O architecture and minimum deployment version.
+
+To verify with the macOS SDK PR artifacts, place the corresponding tarball in `out/verify-inputs/` under its original filename. Verification checks the cached archive against its locked SHA-256. [SDK PR #5 Build](https://github.com/aosstudio/sdk/actions/runs/47730276100)
+
+Verification selects the SDK and JDK for the native host. It adds the ZIP to a scratch SDK repository and installs it in the standard side-by-side NDK directory. Linux verification checks the host toolchain's ELF architecture and loader and applies the x86-64 ISA baseline check on x86-64. CMake builds all five Android target ABIs with both shared and static libc++. AGP and `ndk-build` build an x86-64 JNI APK in a network-isolated sandbox. The APK check covers its v2 signature, JNI symbol, C++ runtime, and 16 KiB page alignment. The verification lock pins the SDK, JDK and AGP Nightlies by SHA-256.
 
 ## Package coverage
 

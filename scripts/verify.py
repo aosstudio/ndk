@@ -1,6 +1,7 @@
 import hashlib
 from importlib import import_module
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -70,10 +71,14 @@ def add_ndk_to_feed(feed: Path, archive: Path, revision: str, host: str) -> None
         ET.SubElement(complete, "size").text = str(archive.stat().st_size)
         ET.SubElement(complete, "checksum", type="sha1").text = checksum
         ET.SubElement(complete, "url").text = archive.name
-        ET.SubElement(choice, "host-os").text = "linux"
-        ET.SubElement(choice, "host-arch").text = (
-            "x64" if host.startswith("x86_64-") else "aarch64"
+        ET.SubElement(choice, "host-os").text = (
+            "macosx" if host.endswith("-macos") else "linux"
         )
+        # SDK Manager sees the ARM CPU under Rosetta. The archive name pins Intel.
+        if host != "x86_64-macos":
+            ET.SubElement(choice, "host-arch").text = (
+                "x64" if host.startswith("x86_64-") else "aarch64"
+            )
         tree.write(index, encoding="utf-8", xml_declaration=True)
 
 
@@ -89,6 +94,25 @@ def elf_machine(elf: str) -> str:
 
 
 def verify_host_tools(tools: Path, host: str) -> None:
+    if host.endswith("-macos"):
+        arch = "arm64" if host.startswith("aarch64-") else "x86_64"
+        subprocess.run(
+            [
+                "bash",
+                ROOT / "build-common/scripts/check-macho.sh",
+                arch,
+                "12.0",
+                *(tools / tool for tool in ("clang", "ld.lld", "llvm-readelf")),
+            ],
+            check=True,
+        )
+        target = subprocess.check_output(
+            [tools / "clang", "-dumpmachine"], text=True
+        ).strip()
+        if not target.startswith(f"{arch}-apple-darwin"):
+            raise ValueError(f"Clang default target {target} does not match {host}")
+        return
+
     elf = subprocess.check_output(
         ["readelf", "--file-header", "--program-headers", "--wide", tools / "clang"],
         text=True,
@@ -187,90 +211,90 @@ def verify_apk(
         (work / name).mkdir()
     sys.path.insert(0, str(source / "scripts"))
     runtime = import_module("sdk_runtime")
-    sandbox, java_home = runtime.sandbox(None, work / "jdk")
+    sandbox = runtime.Sandbox(None, work / "jdk")
+    if Path("/etc/alternatives").is_dir():
+        sandbox.bind(Path("/etc/alternatives"), "/etc/alternatives")
+    sdk_root = sandbox.bind(sdk, "/mnt/sdk")
+    maven = sandbox.bind(work / "maven", "/mnt/inputs")
+    sandbox.bind(CACHE / "maven/dependencies", "/mnt/inputs/dependencies")
+    gradle_root = sandbox.bind(gradle, "/mnt/gradle")
+    project_root = sandbox.bind(project, "/mnt/output/project", writable=True)
+    home = sandbox.bind(work / "home", "/mnt/output/home", writable=True)
+    temp = sandbox.bind(work / "tmp", "/mnt/output/tmp", writable=True)
+    gradle_cache = sandbox.bind(
+        work / "gradle-cache", "/mnt/output/gradle-cache", writable=True
+    )
+    sandbox.bind(work / "tmp", "/tmp", writable=True)
     environment = {
-        "JAVA_HOME": java_home,
-        "PATH": f"{java_home}/bin:/usr/bin:/bin",
-        "HOME": "/mnt/output/home",
-        "ANDROID_HOME": "/mnt/sdk",
-        "ANDROID_USER_HOME": "/mnt/output/home/.android",
+        "JAVA_HOME": sandbox.java_home,
+        "PATH": f"{sandbox.java_home}/bin:/usr/bin:/bin",
+        "HOME": home,
+        "ANDROID_HOME": sdk_root,
+        "ANDROID_USER_HOME": f"{home}/.android",
+        "AOSSTUDIO_MAVEN": maven,
         "NDK_HOST_PYTHON": "python3",
-        "GRADLE_USER_HOME": "/mnt/output/gradle-cache",
+        "GRADLE_USER_HOME": gradle_cache,
         "LC_ALL": "C.UTF-8",
+        "TMPDIR": temp,
         "TZ": "UTC",
     }
-    isolated = [
-        *sandbox,
-        "--ro-bind-try",
-        "/etc/alternatives",
-        "/etc/alternatives",
-        "--ro-bind",
-        str(sdk),
-        "/mnt/sdk",
-        "--ro-bind",
-        str(work / "maven"),
-        "/mnt/inputs",
-        "--ro-bind",
-        str(CACHE / "maven/dependencies"),
-        "/mnt/inputs/dependencies",
-        "--ro-bind",
-        str(gradle),
-        "/mnt/gradle",
-        "--bind",
-        str(work),
-        "/mnt/output",
-        "--bind",
-        str(work / "tmp"),
-        "/tmp",
-        *(
-            arg
-            for key, value in environment.items()
-            for arg in ("--setenv", key, value)
-        ),
-        "--chdir",
-        "/mnt/output/project",
-        "--",
-    ]
-    build_tools = "/mnt/sdk/build-tools/36.0.0"
+    if sys.platform == "darwin":
+        gnumake = shutil.which("gmake")
+        if gnumake is None:
+            raise FileNotFoundError("Install GNU Make (gmake) for ndk-build")
+        interpreter = Path(sys.executable).resolve()
+        sandbox.bind(Path(sys.base_prefix), "/mnt/python")
+        sandbox.bind(interpreter, "/mnt/python-executable")
+        environment["GNUMAKE"] = sandbox.bind(Path(gnumake).resolve(), "/mnt/host-make")
+        environment["NDK_HOST_PYTHON"] = str(interpreter)
+        environment["LC_ALL"] = "en_US.UTF-8"
+    build_tools = f"{sdk_root}/build-tools/36.0.0"
     # The Gradle distribution's optional native services target glibc.
     native_options = (
         ["-Dorg.gradle.native=false"] if host_triplet().endswith("-musl") else []
     )
     subprocess.run(
-        [
-            *isolated,
-            "/mnt/gradle/bin/gradle",
-            "--offline",
-            "--no-daemon",
-            "--no-build-cache",
-            "--dependency-verification",
-            "strict",
-            *native_options,
-            "-Dorg.gradle.vfs.watch=false",
-            "-Duser.home=/mnt/output/home",
-            f"-Pandroid.aapt2FromMavenOverride={build_tools}/aapt2",
-            "-Pandroid.builder.sdkDownload=false",
-            ":jni-app:assembleDebug",
-        ],
+        sandbox.command(
+            [
+                f"{gradle_root}/bin/gradle",
+                "--offline",
+                "--no-daemon",
+                "--no-build-cache",
+                "--dependency-verification",
+                "strict",
+                *native_options,
+                "-Dorg.gradle.vfs.watch=false",
+                f"-Duser.home={home}",
+                f"-Djava.io.tmpdir={temp}",
+                f"-Pandroid.aapt2FromMavenOverride={build_tools}/aapt2",
+                "-Pandroid.builder.sdkDownload=false",
+                ":jni-app:assembleDebug",
+            ],
+            cwd=project_root,
+            env=environment,
+            allow_loopback=True,
+        ),
         check=True,
     )
     apk = "jni-app/build/outputs/apk/debug/jni-app-debug.apk"
     signature = subprocess.check_output(
-        [
-            *isolated,
-            f"{build_tools}/apksigner",
-            "verify",
-            "--verbose",
-            "--print-certs",
-            apk,
-        ],
+        sandbox.command(
+            [f"{build_tools}/apksigner", "verify", "--verbose", "--print-certs", apk],
+            cwd=project_root,
+            env=environment,
+        ),
         text=True,
     )
     (work / "signature.log").write_text(signature)
     if "Verified using v2 scheme (APK Signature Scheme v2): true" not in signature:
         raise ValueError("Expected APK Signature Scheme v2")
     subprocess.run(
-        [*isolated, f"{build_tools}/zipalign", "-c", "-P", "16", "4", apk], check=True
+        sandbox.command(
+            [f"{build_tools}/zipalign", "-c", "-P", "16", "4", apk],
+            cwd=project_root,
+            env=environment,
+        ),
+        check=True,
     )
     with ZipFile(project / apk) as archive:
         libraries = sorted(
@@ -324,8 +348,9 @@ def verify_apk(
 
 def main() -> None:
     lock = read_lock()
-    revision, toolchain_dir = lock["revision"], lock["host"]
+    revision = lock["revision"]
     host = host_triplet()
+    toolchain_dir = "darwin-x86_64" if host.endswith("-macos") else lock["host"]
     archive = OUT / "dist" / package_name(lock)
     if not archive.is_file():
         raise FileNotFoundError(f"Run make build before verification: {archive}")
@@ -362,9 +387,12 @@ def main() -> None:
     manager = work / "bootstrap/cmdline-tools"
     (manager / "bin/sdkmanager").chmod(0o755)
     sdk = work / "installed"
+    interpreter = [sys.executable]
+    if sys.platform == "darwin":
+        interpreter[:0] = ["/usr/bin/arch", f"-{os.uname().machine}"]
     subprocess.run(
         [
-            sys.executable,
+            *interpreter,
             source / "scripts/install_sdk.py",
             "--feed",
             feed,
@@ -397,7 +425,13 @@ def main() -> None:
         [(maven / "dependencies" / name, entry) for name, entry in dependencies.items()]
     )
     inputs = work / "maven"
-    (inputs / "dependencies").mkdir(parents=True)
+    inputs.mkdir()
+    if sys.platform == "darwin":
+        (inputs / "dependencies").symlink_to(
+            maven / "dependencies", target_is_directory=True
+        )
+    else:
+        (inputs / "dependencies").mkdir()
     (agp,) = (work / "agp").glob("*/maven")
     agp.rename(inputs / "agp")
     gradle_inputs = components["gradle"]

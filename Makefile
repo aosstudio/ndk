@@ -6,6 +6,12 @@ BUILD_COMMON_PYTHON := $(abspath build-common/python)
 export PYTHONPATH := $(BUILD_COMMON_PYTHON)$(if $(PYTHONPATH),:$(PYTHONPATH))
 export PYTHONDONTWRITEBYTECODE := 1
 
+ifeq ($(shell uname -s),Darwin)
+BUILD_LOCK := lockf -k out/build.lock
+else
+BUILD_LOCK := flock out/build.lock
+endif
+
 .PHONY: check fetch host-llvm build verify package-name
 
 check: check-scripts
@@ -17,16 +23,16 @@ out:
 	mkdir -p out
 
 fetch:
-	flock out/build.lock $(PYTHON) scripts/inputs.py
+	$(BUILD_LOCK) $(PYTHON) scripts/inputs.py
 
 build:
-	flock out/build.lock bash scripts/build.sh build "$(HOST_LLVM)"
+	$(BUILD_LOCK) bash scripts/build.sh build "$(HOST_LLVM)"
 
 host-llvm:
-	flock out/build.lock bash scripts/build.sh host-llvm "$(HOST_LLVM)"
+	$(BUILD_LOCK) bash scripts/build.sh host-llvm "$(HOST_LLVM)"
 
 verify:
-	flock out/build.lock $(PYTHON) scripts/verify.py
+	$(BUILD_LOCK) $(PYTHON) scripts/verify.py
 
 package-name:
 	@$(PYTHON) scripts/package.py --name

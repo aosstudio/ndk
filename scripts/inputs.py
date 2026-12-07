@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 from typing import TypedDict
 
@@ -14,6 +15,17 @@ from build_common.fetch import fetch_verified, sha256_file
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "out/inputs"
 SOURCES = ROOT / "locks/sources.json"
+# Match r28c's sysroot install on filesystems that are usually case-insensitive.
+DARWIN_EXCLUDED_HEADERS = {
+    "linux/netfilter/xt_CONNMARK.h",
+    "linux/netfilter/xt_DSCP.h",
+    "linux/netfilter/xt_MARK.h",
+    "linux/netfilter/xt_RATEEST.h",
+    "linux/netfilter/xt_TCPMSS.h",
+    "linux/netfilter_ipv4/ipt_ECN.h",
+    "linux/netfilter_ipv4/ipt_TTL.h",
+    "linux/netfilter_ipv6/ip6t_HL.h",
+}
 
 
 class Input(TypedDict, total=False):
@@ -99,6 +111,11 @@ def source_member(member: tarfile.TarInfo, target: str) -> tarfile.TarInfo | Non
         and member.linkname == "../system/core/.clang-format-2"
     ):
         return None
+    if (
+        sys.platform == "darwin"
+        and member.name.removeprefix("./") in DARWIN_EXCLUDED_HEADERS
+    ):
+        return None
     return tarfile.data_filter(member, target)
 
 
@@ -146,8 +163,8 @@ def sources(directory: Path | None, *, host_llvm: bool) -> None:
         subprocess.run(
             [
                 "patch",
-                "--batch",
-                "--forward",
+                "-t",
+                "-N",
                 "-p1",
                 "-i",
                 str(CACHE / "patches" / filename),

@@ -1,28 +1,38 @@
 {
   "sdk_source": {
-    "url": "https://codeload.github.com/aosstudio/sdk/tar.gz/a8b0061db321ae430a15a55caca49112bd11d49c",
-    "sha256": "b4eb2a0f2198b8c83b870375421793bf0ee47addad38d4cdd427c5b222c96175"
+    "url": "https://codeload.github.com/aosstudio/sdk/tar.gz/04c801d06bce8027a1ab53f030d34ff8ccc61c18",
+    "sha256": "603cf43783a9289b7438e2a1e2f36e0289b6903d7e1476845e206939e5f1022a"
   },
   "sdk": {
     "x86_64-linux-gnu": {
       "name": "aosstudio-sdk-37.0-x86_64-linux-gnu.tar.gz",
       "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-x86_64-linux-gnu.tar.gz",
-      "sha256": "0a6eee89139dec0128960a2ccced24e7a26ec7aef5a4a980cff53110bed45330"
+      "sha256": "b878324509bd26173bdd593b2160d429a694d77128b29dabcdbaff6d1e4e89a6"
     },
     "x86_64-linux-musl": {
       "name": "aosstudio-sdk-37.0-x86_64-linux-musl.tar.gz",
       "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-x86_64-linux-musl.tar.gz",
-      "sha256": "0fd21db6d724cef87fc834775cdccb6b73f2c372a6e4c17d25310c910d29e9dc"
+      "sha256": "115ff7765fd0ac3adf09bd79f6b29a6e1f86944d5c1d6f1514952220b8fab0f0"
     },
     "aarch64-linux-gnu": {
       "name": "aosstudio-sdk-37.0-aarch64-linux-gnu.tar.gz",
       "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-aarch64-linux-gnu.tar.gz",
-      "sha256": "ee30577080538ff843114d1cbbc69ab2a49f0faa0a8edef3dd9dc762161e56a8"
+      "sha256": "5e663e41aa5b4f8eaf6030eae95555d612fbbe9dbd7aa49e97dbba33d7dbdab9"
     },
     "aarch64-linux-musl": {
       "name": "aosstudio-sdk-37.0-aarch64-linux-musl.tar.gz",
       "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-aarch64-linux-musl.tar.gz",
-      "sha256": "bb63375bd7703ff7614157c5c8ed75bfa39cb9a409978da76499caaffb589702"
+      "sha256": "afa92a7a5cd638cc7f9abb278bbfbd82b4931f20e621503b594ed04dc93465e7"
+    },
+    "aarch64-macos": {
+      "name": "aosstudio-sdk-37.0-aarch64-macos.tar.gz",
+      "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-aarch64-macos.tar.gz",
+      "sha256": "347716a26adf5c6c0dd3127c5a09a1af42be27cc04e8f14b9050e60f849a583f"
+    },
+    "x86_64-macos": {
+      "name": "aosstudio-sdk-37.0-x86_64-macos.tar.gz",
+      "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-x86_64-macos.tar.gz",
+      "sha256": "5fc56b3966092559508764b218187ff0aa0e3d8d44bd5e7275794257e0fead40"
     }
   },
   "jdk": {
@@ -45,6 +55,16 @@
       "name": "aosstudio-jdk-21.0.13.1-2-aarch64-linux-musl.tar.gz",
       "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-aarch64-linux-musl.tar.gz",
       "sha256": "5100c0b332d43f4543383872d1bcd73fc8b0df9acfac2e50842bde85b5f90e77"
+    },
+    "aarch64-macos": {
+      "name": "aosstudio-jdk-21.0.13.1-2-aarch64-macos.tar.gz",
+      "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-aarch64-macos.tar.gz",
+      "sha256": "6bd79bb074ca98f9acaa8ce28e236ab238d03141b0bfceaa24954ebe12a3c00a"
+    },
+    "x86_64-macos": {
+      "name": "aosstudio-jdk-21.0.13.1-2-x86_64-macos.tar.gz",
+      "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-x86_64-macos.tar.gz",
+      "sha256": "c9b58db500fde2c9acf637f696cbff565e620788f6b11b061bde78f8704017a6"
     }
   },
   "agp": {

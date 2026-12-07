@@ -11,7 +11,7 @@ from inputs import ROOT, SourceLock, read_lock
 
 
 def package_name(lock: SourceLock) -> str:
-    return f"aosstudio-ndk-{lock['revision']}-{host_triplet()}.zip"
+    return f"aosstudio-ndk-{lock['revision']}-{host_triplet(cross_compile=True)}.zip"
 
 
 def package(ndk: Path) -> Path:
