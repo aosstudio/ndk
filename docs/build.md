@@ -25,6 +25,10 @@ gmake build NDK_HOST=x86_64-macos HOST_LLVM=out/host-llvm-x86_64-macos.tar.zst
 
 Both macOS packages use `toolchains/llvm/prebuilt/darwin-x86_64`, the path expected by r28 CMake, AGP and ndk-build. Each archive contains LLVM executables for the architecture identified by its filename. The deployment target is macOS 12. The build uses the SDK's zlib for host LLVM on macOS. Zstandard compresses the separate host LLVM cache archive.
 
+## Select GitHub Actions build targets
+
+Run the Build workflow manually to choose host ABIs. It selects `x86_64-linux-gnu` by default. To build another subset, change the selected ABIs or choose `all` to build all six. A run on `main` updates the Nightly ZIPs for the selected ABIs once all of them pass verification. ZIPs for other ABIs stay available on the Nightly release.
+
 ## Reuse a host LLVM build
 
 Install `zstd` to build the host compiler separately and pass its archive to the NDK build.

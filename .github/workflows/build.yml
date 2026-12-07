@@ -3,6 +3,34 @@ name: Build
 on:
   workflow_dispatch:
     inputs:
+      all:
+        description: Build all supported host ABIs
+        type: boolean
+        default: false
+      x86_64-linux-gnu:
+        description: Linux x86-64 with glibc
+        type: boolean
+        default: true
+      x86_64-linux-musl:
+        description: Linux x86-64 with musl
+        type: boolean
+        default: false
+      aarch64-linux-gnu:
+        description: Linux ARM64 with glibc
+        type: boolean
+        default: false
+      aarch64-linux-musl:
+        description: Linux ARM64 with musl
+        type: boolean
+        default: false
+      aarch64-macos:
+        description: macOS ARM64
+        type: boolean
+        default: false
+      x86_64-macos:
+        description: macOS x86-64 (cross-compiled)
+        type: boolean
+        default: false
       host_llvm_run:
         description: Recover missing host LLVM artifacts from a completed Build on this branch
         type: string
@@ -15,8 +43,55 @@ defaults:
     shell: bash
 
 jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    outputs:
+      targets: ${{ steps.select.outputs.targets }}
+    steps:
+      - name: Select host ABIs
+        id: select
+        env:
+          DISPATCH_INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          targets=$(jq -c --argjson inputs "$DISPATCH_INPUTS" '
+            [to_entries[] | .key as $host
+              | select($inputs.all or $inputs[$host] == true)
+              | .value + {host: $host}]
+            | if length == 0 then error("Select at least one NDK host ABI") else . end
+          ' <<'JSON'
+          {
+            "x86_64-linux-gnu": {
+              "runner": "ubuntu-26.04",
+              "image": "docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d"
+            },
+            "x86_64-linux-musl": {
+              "runner": "ubuntu-26.04",
+              "image": "docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+            },
+            "aarch64-linux-gnu": {
+              "runner": "ubuntu-26.04-arm",
+              "image": "docker.io/library/debian:trixie-20261123-slim@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b"
+            },
+            "aarch64-linux-musl": {
+              "runner": "ubuntu-26.04-arm",
+              "image": "docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29"
+            },
+            "aarch64-macos": {
+              "runner": "xcode-27",
+              "image": ""
+            },
+            "x86_64-macos": {
+              "runner": "xcode-27",
+              "image": ""
+            }
+          }
+          JSON
+          )
+          printf 'targets=%s\n' "$targets" >> "$GITHUB_OUTPUT"
+
   prepare-cache:
     name: Prepare branch LLVM cache
+    needs: plan
     if: github.ref_type == 'branch'
     runs-on: ubuntu-26.04
     permissions:
@@ -38,8 +113,8 @@ jobs:
 
   target:
     name: ${{ matrix.host }}
-    needs: prepare-cache
-    if: ${{ !cancelled() && (needs.prepare-cache.result == 'success' || needs.prepare-cache.result == 'skipped') }}
+    needs: [plan, prepare-cache]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.prepare-cache.result == 'success' || needs.prepare-cache.result == 'skipped') }}
     permissions:
       actions: read
       contents: write
@@ -47,25 +122,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - host: x86_64-linux-gnu
-            runner: ubuntu-26.04
-            image: docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
-          - host: x86_64-linux-musl
-            runner: ubuntu-26.04
-            image: docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-          - host: aarch64-linux-gnu
-            runner: ubuntu-26.04-arm
-            image: docker.io/library/debian:trixie-20261123-slim@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b
-          - host: aarch64-linux-musl
-            runner: ubuntu-26.04-arm
-            image: docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29
-          - host: aarch64-macos
-            runner: xcode-27
-            image: ''
-          - host: x86_64-macos
-            runner: xcode-27
-            image: ''
+        include: ${{ fromJSON(needs.plan.outputs.targets) }}
     uses: ./.github/workflows/build-host.yml
     with:
       host: ${{ matrix.host }}
@@ -74,7 +131,7 @@ jobs:
       recovery-run: ${{ inputs.host_llvm_run }}
 
   publish:
-    needs: target
+    needs: [plan, target]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
@@ -91,16 +148,21 @@ jobs:
 
       - name: Prepare Nightly assets
         id: nightly
+        env:
+          TARGETS: ${{ needs.plan.outputs.targets }}
         run: |
+          hosts=$(jq -r '.[].host' <<< "$TARGETS")
           shopt -s nullglob
           assets=()
-          for host in x86_64-linux-gnu x86_64-linux-musl aarch64-linux-gnu aarch64-linux-musl aarch64-macos x86_64-macos; do
+          while IFS= read -r host; do
             packages=(out/dist/aosstudio-ndk-*-"$host".zip)
-            test "${#packages[@]}" -eq 1
-            test -s "${packages[0]}"
+            if [[ ${#packages[@]} -ne 1 || ! -s "${packages[0]:-}" ]]; then
+              printf 'Expected one nonempty NDK ZIP for %s.\n' "$host" >&2
+              exit 1
+            fi
             assets+=("${packages[0]}")
-          done
-          printf '%s\n' 'assets<<EOF' "${assets[@]}" 'EOF' >> "$GITHUB_OUTPUT"
+          done <<< "$hosts"
+          printf '%s\n' 'assets<<EOF' "${assets[@]}" EOF >> "$GITHUB_OUTPUT"
 
       - name: Publish Nightly release
         uses: aosstudio/build-common/actions/publish-nightly@eed94f3f2de77751aa84492a862b54f0acf0f0f6
