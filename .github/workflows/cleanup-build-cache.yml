@@ -1,0 +1,13 @@
+name: Clean NDK branch build cache
+
+on: delete
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    uses: aosstudio/build-common/.github/workflows/cleanup-build-cache.yml@7bb0e16e12600d77f496a1e4553cd9f9b83416f8
+    with:
+      project: NDK
+      concurrency-group: ndk-llvm-cache-refs/heads/${{ github.event.ref }}
