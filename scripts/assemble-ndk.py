@@ -2,13 +2,14 @@
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
 from typing import TypedDict
+from zipfile import ZipFile
 
-from inputs import read_lock
+from inputs import CACHE, CASE_INSENSITIVE_EXCLUDED_HEADERS, ROOT, fetch, read_lock
 
 WORK = Path(os.environ["NDK_WORK"])
 STAGE = WORK / "stage"
@@ -16,6 +17,7 @@ SOURCE = WORK / "source/ndk"
 LOCK = read_lock()
 REVISION = LOCK["revision"]
 HOST = "darwin-x86_64" if os.environ["NDK_HOST"].endswith("-macos") else LOCK["host"]
+WINDOWS_TOOLCHAIN = PurePosixPath("toolchains/llvm/prebuilt/windows-x86_64")
 
 
 class AbiInfo(TypedDict):
@@ -204,12 +206,133 @@ def assemble(ndk: Path, requested: list[str]) -> None:
         shutil.copyfile(notice_path, notices / f"{name}.txt")
 
 
+def install_windows_wrappers(ndk: Path) -> None:
+    old = ndk / "toolchains/llvm/prebuilt" / LOCK["host"] / "bin"
+    tools = ndk / WINDOWS_TOOLCHAIN / "bin"
+    for wrapper in sorted(old.iterdir()):
+        match = re.fullmatch(
+            r"(.+-android(?:eabi)?)(\d+)-(clang(?:\+\+)?)", wrapper.name
+        )
+        if match is None:
+            raise ValueError(f"Unexpected Android compiler wrapper: {wrapper}")
+        triple, api, clang = match.groups()
+        flag = " -mstackrealign" if triple.startswith("i686-") and int(api) < 24 else ""
+        (tools / f"{wrapper.name}.cmd").write_text(
+            "@echo off\n"
+            'if "%~1"=="-cc1" goto cc1\n'
+            f'"%~dp0{clang}.exe" --target={triple}{api}{flag} %*\n'
+            "exit /b %errorlevel%\n"
+            ":cc1\n"
+            f'"%~dp0{clang}.exe" %*\n'
+            "exit /b %errorlevel%\n",
+            encoding="ascii",
+            newline="\r\n",
+        )
+    shutil.rmtree(ndk / "toolchains/llvm/prebuilt" / LOCK["host"])
+    (ndk / "ndk-build.cmd").write_bytes(b'@"%~dp0build\\ndk-build.cmd" %*\r\n')
+
+
+def copy_windows_tool(source: str, destination: str) -> str:
+    try:
+        os.link(source, destination)
+    except OSError:
+        shutil.copyfile(source, destination)
+    return destination
+
+
+def assemble_windows(ndk: Path, base: Path, host: Path) -> None:
+    arch = os.environ["NDK_HOST"].removesuffix("-windows")
+    triple = subprocess.check_output(
+        [host / "bin/clang.exe", "-dumpmachine"], text=True
+    ).strip()
+    if triple != f"{arch}-w64-windows-gnu":
+        raise ValueError(f"Unexpected Windows host Clang target: {triple}")
+    source_toolchain = PurePosixPath("toolchains/llvm/prebuilt") / LOCK["host"]
+    prefix = PurePosixPath(f"ndk-{REVISION}")
+    ndk.mkdir(parents=True)
+    shutil.copytree(host, ndk / WINDOWS_TOOLCHAIN, copy_function=copy_windows_tool)
+    with ZipFile(base) as archive:
+        for entry in archive.infolist():
+            name = PurePosixPath(entry.filename)
+            if entry.is_dir():
+                continue
+            if (
+                not name.is_relative_to(prefix)
+                or ".." in name.parts
+                or "\\" in entry.filename
+            ):
+                raise ValueError(f"Unexpected base NDK entry: {entry.filename}")
+            path = name.relative_to(prefix)
+            if path.is_relative_to(source_toolchain):
+                component = path.relative_to(source_toolchain)
+                if (
+                    component.as_posix().removeprefix("sysroot/usr/include/")
+                    in CASE_INSENSITIVE_EXCLUDED_HEADERS
+                ):
+                    continue
+                if component.parts[:1] == ("sysroot",) or (
+                    component.parts[:2] == ("lib", "clang")
+                    and component.parts[3:5] == ("lib", "linux")
+                ):
+                    path = WINDOWS_TOOLCHAIN / component
+                elif component.parts[:1] != ("bin",) or not re.fullmatch(
+                    r".+-android(?:eabi)?\d+-clang(?:\+\+)?", path.name
+                ):
+                    continue
+            elif path.name == "ndk-build" and len(path.parts) == 1:
+                continue
+            target = ndk / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(entry) as source, target.open("xb") as output:
+                shutil.copyfileobj(source, output, length=1024 * 1024)
+    install_windows_wrappers(ndk)
+    subprocess.run(
+        [
+            "patch",
+            "--batch",
+            "--forward",
+            "--fuzz=0",
+            "-p1",
+            "-i",
+            ROOT / "patches/windows-ndk-build.patch",
+        ],
+        cwd=ndk,
+        check=True,
+    )
+    batch = ndk / "build/ndk-build.cmd"
+    batch.write_text(
+        batch.read_text(encoding="ascii"), encoding="ascii", newline="\r\n"
+    )
+    license_file = CACHE / "files/zlib-1.4-LICENSE"
+    fetch(license_file, LOCK["windows_zlib_license"])
+    shutil.copyfile(license_file, ndk / "licenses/zlib.txt")
+    compiler = shutil.which(os.environ.get("CC", "clang.exe"))
+    if compiler is None:
+        raise FileNotFoundError(
+            "LLVM-MinGW clang.exe is required for its runtime notices"
+        )
+    mingw = Path(compiler).resolve().parents[1] / f"{arch}-w64-mingw32/share/mingw32"
+    for notice in (
+        "COPYING.MinGW-w64.txt",
+        "COPYING.MinGW-w64-runtime.txt",
+        "COPYING.winpthreads.txt",
+    ):
+        shutil.copyfile(mingw / notice, ndk / "licenses" / notice)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Assemble the source-built NDK.")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("abis", nargs="+")
+    parser.add_argument("--base-package", type=Path)
+    parser.add_argument("--host-llvm", type=Path)
+    parser.add_argument("abis", nargs="*")
     args = parser.parse_args()
-    assemble(args.output, args.abis)
+    if args.base_package is not None and args.host_llvm is not None:
+        assemble_windows(args.output, args.base_package, args.host_llvm)
+    elif args.abis:
+        assemble(args.output, args.abis)
+    else:
+        parser.error("Specify target ABIs or a base package with native host LLVM")
 
 
 if __name__ == "__main__":

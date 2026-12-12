@@ -31,8 +31,16 @@ on:
         description: macOS x86-64 (cross-compiled)
         type: boolean
         default: false
+      x86_64-windows:
+        description: Windows x64
+        type: boolean
+        default: false
+      aarch64-windows:
+        description: Windows ARM64
+        type: boolean
+        default: false
       host_llvm_run:
-        description: Recover missing host LLVM artifacts from a completed Build on this branch
+        description: Recover host LLVM or verify an uploaded Windows ZIP from a Build on this branch
         type: string
 
 permissions:
@@ -47,6 +55,8 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       targets: ${{ steps.select.outputs.targets }}
+      unix: ${{ steps.select.outputs.unix }}
+      windows: ${{ steps.select.outputs.windows }}
     steps:
       - name: Select host ABIs
         id: select
@@ -83,16 +93,26 @@ jobs:
             "x86_64-macos": {
               "runner": "xcode-27",
               "image": ""
+            },
+            "x86_64-windows": {
+              "runner": "windows-2025-vs2026",
+              "architecture": "x64"
+            },
+            "aarch64-windows": {
+              "runner": "windows-11-vs2026-arm",
+              "architecture": "arm64"
             }
           }
           JSON
           )
-          printf 'targets=%s\n' "$targets" >> "$GITHUB_OUTPUT"
+          unix=$(jq -c '[.[] | select(.host | endswith("-windows") | not)]' <<< "$targets")
+          windows=$(jq -c '[.[] | select(.host | endswith("-windows"))]' <<< "$targets")
+          printf 'targets=%s\nunix=%s\nwindows=%s\n' "$targets" "$unix" "$windows" >> "$GITHUB_OUTPUT"
 
   prepare-cache:
     name: Prepare branch LLVM cache
     needs: plan
-    if: github.ref_type == 'branch'
+    if: github.ref_type == 'branch' && needs.plan.outputs.unix != '[]'
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -114,7 +134,7 @@ jobs:
   target:
     name: ${{ matrix.host }}
     needs: [plan, prepare-cache]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.prepare-cache.result == 'success' || needs.prepare-cache.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.unix != '[]' && (needs.prepare-cache.result == 'success' || needs.prepare-cache.result == 'skipped') }}
     permissions:
       actions: read
       contents: write
@@ -122,7 +142,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.targets) }}
+        include: ${{ fromJSON(needs.plan.outputs.unix) }}
     uses: ./.github/workflows/build-host.yml
     with:
       host: ${{ matrix.host }}
@@ -130,9 +150,160 @@ jobs:
       image: ${{ matrix.image }}
       recovery-run: ${{ inputs.host_llvm_run }}
 
+  windows-source:
+    name: Prepare Windows LLVM sources
+    needs: plan
+    if: needs.plan.outputs.windows != '[]' && inputs.host_llvm_run == ''
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-26.04
+    container: docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
+    steps:
+      - name: Install source preparation tools
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends ca-certificates curl git jq make patch python3 util-linux
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - uses: ./build-common/actions/setup-oras
+        continue-on-error: true
+
+      - name: Prepare the common LLVM source archive
+        run: make windows-llvm-source
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-llvm-source.tar.gz
+          path: out/windows-llvm-source.tar.gz
+          archive: false
+          if-no-files-found: error
+
+  windows:
+    name: Build ${{ matrix.host }} NDK
+    needs: [plan, windows-source]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.windows != '[]' && (needs.windows-source.result == 'success' || needs.windows-source.result == 'skipped') }}
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.windows) }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: C:/msys64/usr/bin/bash.exe --login -eo pipefail "{0}"
+    env:
+      NDK_HOST: ${{ matrix.host }}
+      PYTHON: python.exe
+      MSYSTEM: MSYS
+      CHERE_INVOKING: '1'
+      MSYS2_PATH_TYPE: inherit
+    steps:
+      - name: Preserve checkout line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.architecture }}
+
+      - name: Prepare Windows shell tools and build directory
+        shell: pwsh
+        run: |
+          $msys = 'C:\msys64\usr\bin\bash.exe'
+          & $msys -lc 'pacman -Syu --noconfirm'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $msys -lc 'pacman -Syu --needed --noconfirm jq make patch unzip util-linux'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = (New-Item -ItemType Directory -Path out -Force).FullName
+          & compact.exe /c "/s:$out" /q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.host_llvm_run == ''
+        with:
+          name: windows-llvm-source.tar.gz
+          path: out
+
+      - name: Prepare native build tools
+        env:
+          TOOL_STAGE: ${{ inputs.host_llvm_run == '' && 'build' || 'verify' }}
+        run: bash scripts/setup-windows-ci.sh "$TOOL_STAGE"
+
+      - name: Determine the Windows package name
+        id: package
+        run: |
+          asset=$(make --no-print-directory package-name)
+          [[ $asset == *-"$NDK_HOST".zip ]]
+          printf 'asset=%s\n' "$asset" >> "$GITHUB_OUTPUT"
+
+      - name: Build the NDK
+        if: inputs.host_llvm_run == ''
+        run: make build WINDOWS_LLVM_SOURCE=out/windows-llvm-source.tar.gz JOBS="$(nproc)"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.host_llvm_run == ''
+        with:
+          name: ${{ steps.package.outputs.asset }}
+          path: out/dist/${{ steps.package.outputs.asset }}
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+
+      - name: Check the Windows verification source run
+        if: inputs.host_llvm_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_RUN: ${{ inputs.host_llvm_run }}
+        run: |
+          [[ $RECOVERY_RUN =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RECOVERY_RUN" | jq -e \
+            --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" '
+              .event == "workflow_dispatch"
+              and .path == ".github/workflows/build.yml"
+              and .head_repository.full_name == $repo
+              and .head_branch == $branch
+            '
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RECOVERY_RUN/jobs" | jq -e \
+            --arg name "Build $NDK_HOST NDK" '
+              any(.jobs[]; .name == $name and .status == "completed"
+                and any(.steps[]; .name == "Build the NDK" and .conclusion == "success")
+                and any(.steps[]; (.name | startswith("Run actions/upload-artifact@")) and .conclusion == "success"))
+            '
+
+      - name: Download the Windows ZIP for verification
+        if: inputs.host_llvm_run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.host_llvm_run }}
+          name: ${{ steps.package.outputs.asset }}
+          path: out/dist
+
+      - uses: ./build-common/actions/setup-oras
+        continue-on-error: true
+
+      - name: Verify SDK Manager, CMake and ndk-build
+        run: |
+          find out -mindepth 1 -maxdepth 1 -type d -name 'build.????????' -exec rm -rf -- {} +
+          make verify
+
   publish:
-    needs: [plan, target]
-    if: github.ref == 'refs/heads/main'
+    needs: [plan, target, windows]
+    if: ${{ !cancelled() && !failure() && github.ref == 'refs/heads/main' && (inputs.host_llvm_run == '' || needs.plan.outputs.windows == '[]') }}
     runs-on: ubuntu-26.04
     permissions:
       contents: write

@@ -3,6 +3,10 @@
     "url": "https://codeload.github.com/aosstudio/sdk/tar.gz/04c801d06bce8027a1ab53f030d34ff8ccc61c18",
     "sha256": "603cf43783a9289b7438e2a1e2f36e0289b6903d7e1476845e206939e5f1022a"
   },
+  "windows_sdk_source": {
+    "url": "https://codeload.github.com/aosstudio/sdk/tar.gz/6057c65e74f7aded916a62b83b1fc06f84258893",
+    "sha256": "dcfa34b862d690c297edc2c1050c907b48229c3a4ffa2911fd9e07fc622a2694"
+  },
   "sdk": {
     "x86_64-linux-gnu": {
       "name": "aosstudio-sdk-37.0-x86_64-linux-gnu.tar.gz",
@@ -33,6 +37,16 @@
       "name": "aosstudio-sdk-37.0-x86_64-macos.tar.gz",
       "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-x86_64-macos.tar.gz",
       "sha256": "5fc56b3966092559508764b218187ff0aa0e3d8d44bd5e7275794257e0fead40"
+    },
+    "x86_64-windows": {
+      "name": "aosstudio-sdk-37.0-x86_64-windows.tar.gz",
+      "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-x86_64-windows.tar.gz",
+      "sha256": "555ece35d2344b426597c9c5e9287f38072dc5f7c3a52e4a4b9f6d0e814274a8"
+    },
+    "aarch64-windows": {
+      "name": "aosstudio-sdk-37.0-aarch64-windows.tar.gz",
+      "url": "https://github.com/aosstudio/sdk/releases/download/latest/aosstudio-sdk-37.0-aarch64-windows.tar.gz",
+      "sha256": "652be6d9dcb83486b8a7221dea34368a919bd01f7907db8a39529c0a0a6d5d8e"
     }
   },
   "jdk": {
@@ -65,6 +79,16 @@
       "name": "aosstudio-jdk-21.0.13.1-2-x86_64-macos.tar.gz",
       "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-x86_64-macos.tar.gz",
       "sha256": "c9b58db500fde2c9acf637f696cbff565e620788f6b11b061bde78f8704017a6"
+    },
+    "x86_64-windows": {
+      "name": "aosstudio-jdk-21.0.13.1-2-x86_64-windows.tar.gz",
+      "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-x86_64-windows.tar.gz",
+      "sha256": "c133bfda20fc64741e68fb74624b7d2beadb9d74577282aa1880caa190ae8727"
+    },
+    "aarch64-windows": {
+      "name": "aosstudio-jdk-21.0.13.1-2-aarch64-windows.tar.gz",
+      "url": "https://github.com/aosstudio/jdk/releases/download/latest/aosstudio-jdk-21.0.13.1-2-aarch64-windows.tar.gz",
+      "sha256": "86bf3a16ec536823198a32ed1b220241f8502d68056d08c04249b51f49e72621"
     }
   },
   "agp": {

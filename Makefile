@@ -2,6 +2,8 @@ PYTHON ?= python3
 JOBS ?= 10
 CLANG_FORMAT ?= clang-format-21
 export PYTHON JOBS
+export BASE_PACKAGE WINDOWS_LLVM_SOURCE
+export SDK_BUNDLE SDK_INPUTS SDK_SOURCE
 BUILD_COMMON_PYTHON := $(abspath build-common/python)
 export PYTHONPATH := $(BUILD_COMMON_PYTHON)$(if $(PYTHONPATH),:$(PYTHONPATH))
 export PYTHONDONTWRITEBYTECODE := 1
@@ -12,18 +14,21 @@ else
 BUILD_LOCK := flock out/build.lock
 endif
 
-.PHONY: check fetch host-llvm build verify package-name
+.PHONY: check fetch windows-llvm-source host-llvm build verify package-name
 
 check: check-scripts
 	$(CLANG_FORMAT) --dry-run --Werror tests/jni-app/src/main/jni/greeting.cpp
 
-fetch host-llvm build verify: | out
+fetch windows-llvm-source host-llvm build verify: | out
 
 out:
 	mkdir -p out
 
 fetch:
 	$(BUILD_LOCK) $(PYTHON) scripts/inputs.py
+
+windows-llvm-source:
+	$(BUILD_LOCK) bash scripts/prepare-windows-llvm.sh
 
 build:
 	$(BUILD_LOCK) bash scripts/build.sh build "$(HOST_LLVM)"
