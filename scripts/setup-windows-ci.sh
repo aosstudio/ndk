@@ -3,6 +3,7 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
+stage=$1
 tools="$root/out/windows-tools"
 mkdir -p "$tools/bin"
 jobs=$(nproc)
@@ -23,18 +24,6 @@ unzip -q "$llvm_archive" -d "$tools"
 llvm=${llvm_archive%.zip}
 export PATH="$llvm/bin:$PATH"
 test "$(clang.exe -dumpmachine)" = "${host%-windows}-w64-windows-gnu"
-base=$(download base-ndk)
-
-zlib_archive=$(download zlib)
-tar -xf "$zlib_archive" -C "$tools"
-zlib=$(cygpath -am "$tools/zlib")
-cmake -S "$tools/zlib-1.4" -B "$tools/zlib-build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$(cygpath -am "$llvm/bin/clang.exe")" \
-    "-DCMAKE_INSTALL_PREFIX=$zlib" -DBUILD_SHARED_LIBS=OFF \
-    -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF
-cmake --build "$tools/zlib-build" --parallel "$jobs"
-cmake --install "$tools/zlib-build"
-
 make_archive=$(download make)
 tar -xf "$make_archive" -C "$tools"
 (
@@ -47,4 +36,16 @@ tar -xf "$make_archive" -C "$tools"
 "$tools/bin/mingw32-make.exe" --version
 
 printf '%s\n' "$(cygpath -aw "$llvm/bin")" "$(cygpath -aw "$tools/bin")" >> "$GITHUB_PATH"
-printf 'ZLIB_ROOT=%s\nBASE_PACKAGE=%s\n' "$zlib" "$(cygpath -am "$base")" >> "$GITHUB_ENV"
+if [[ $stage == build ]]; then
+    base=$(download base-ndk)
+    zlib_archive=$(download zlib)
+    tar -xf "$zlib_archive" -C "$tools"
+    zlib=$(cygpath -am "$tools/zlib")
+    cmake -S "$tools/zlib-1.4" -B "$tools/zlib-build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$(cygpath -am "$llvm/bin/clang.exe")" \
+        "-DCMAKE_INSTALL_PREFIX=$zlib" -DBUILD_SHARED_LIBS=OFF \
+        -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF
+    cmake --build "$tools/zlib-build" --parallel "$jobs"
+    cmake --install "$tools/zlib-build"
+    printf 'ZLIB_ROOT=%s\nBASE_PACKAGE=%s\n' "$zlib" "$(cygpath -am "$base")" >> "$GITHUB_ENV"
+fi

@@ -40,7 +40,7 @@ make build HOST_LLVM=out/host-llvm-x86_64-linux-gnu.tar.zst JOBS="$(nproc)"
 
 The archive contains the installed host tools and Clang resource headers. The NDK build checks the recorded host triplet, LLVM source, patch and build-script inputs before building the sysroot and Android runtimes. A branch can reuse each host archive from its draft Release across builds. Remove the matching `host-llvm-<host-triplet>.tar.zst` asset to rebuild after changing the host toolchain, LLVM sources or build options.
 
-If a completed Build uploaded the LLVM artifact before its branch cache write failed, dispatch Build with that run ID in `host_llvm_run` to recover the artifact on the same branch.
+If a completed Build uploaded the LLVM artifact before its branch cache write failed, dispatch Build with that run ID in `host_llvm_run` to recover the artifact on the same branch. For a selected Windows ABI, the same input reruns verification of its uploaded NDK ZIP on the same branch. Windows verification retries do not publish Nightly assets.
 
 ## Windows
 
