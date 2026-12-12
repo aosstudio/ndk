@@ -3,6 +3,7 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
+umask 022
 case "$(findmnt -n -o FSTYPE -T out)" in
     tmpfs | ramfs)
         printf 'Use a disk-backed NDK build directory.\n' >&2

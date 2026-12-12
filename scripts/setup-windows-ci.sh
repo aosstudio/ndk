@@ -10,11 +10,11 @@ host=$(python.exe scripts/host.py)
 
 download() {
     local key=$1 digest url filename
-    read -r digest url < <(awk -v key="$key" '$1 == key { print $2, $3 }' locks/windows-inputs.tsv)
+    read -r digest url < <(awk -v key="$key" '$1 == key { print $2, $3 }' locks/windows-inputs.tsv) || return
     filename="$tools/${url##*/}"
     curl --disable --fail --silent --show-error --location --retry 3 \
-        --proto '=https' --proto-redir '=https' --output "$filename" "$url"
-    printf '%s  %s\n' "$digest" "$filename" | sha256sum --check --strict >&2
+        --proto '=https' --proto-redir '=https' --output "$filename" "$url" || return
+    printf '%s  %s\n' "$digest" "$filename" | sha256sum --check --strict >&2 || return
     printf '%s\n' "$filename"
 }
 
