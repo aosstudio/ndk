@@ -20,6 +20,7 @@ build="$pilot/build/host-llvm"
 prefix="$pilot/stage/host-llvm"
 host_flags="-ffile-prefix-map=$pilot=/usr/src/aosstudio-ndk"
 platform_args=()
+build_type=Release
 if [[ $NDK_HOST == *-macos ]]; then
     host_arch=${NDK_HOST%-macos}
     if [[ $host_arch == aarch64 ]]; then
@@ -39,6 +40,21 @@ if [[ $NDK_HOST == *-macos ]]; then
         # Mark this as cross compilation so LLVM builds native TableGen tools.
         platform_args+=(-DCMAKE_SYSTEM_NAME=Darwin "-DCMAKE_SYSTEM_PROCESSOR=$host_arch")
     fi
+elif [[ $NDK_HOST == *-windows ]]; then
+    host_arch=${NDK_HOST%-windows}
+    host_triple="$host_arch-w64-windows-gnu"
+    cc=${CC:-clang.exe}
+    cxx=${CXX:-clang++.exe}
+    build_type=MinSizeRel
+    host_flags="-ffile-prefix-map=$(cygpath -m "$pilot")=/usr/src/aosstudio-ndk"
+    zlib=$(cygpath -m "${ZLIB_ROOT:?Set ZLIB_ROOT to the native static zlib installation}")
+    platform_args=(
+        -DCMAKE_EXE_LINKER_FLAGS='-static -Wl,--no-insert-timestamp'
+        "-DZLIB_INCLUDE_DIR=$zlib/include"
+        "-DZLIB_LIBRARY=$zlib/lib/libzs.a"
+        -DLLVM_ENABLE_ZSTD=OFF
+        -DLLVM_ENABLE_DIA_SDK=OFF
+    )
 else
     cc=${CC:-/usr/bin/clang-21}
     cxx=${CXX:-/usr/bin/clang++-21}
@@ -52,7 +68,7 @@ else
 fi
 
 cmake -S "$pilot/source/llvm-project/llvm" -B "$build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_BUILD_TYPE="$build_type" \
     -DCMAKE_C_COMPILER="$cc" \
     -DCMAKE_CXX_COMPILER="$cxx" \
     -DCMAKE_INSTALL_PREFIX="$prefix" \
@@ -93,9 +109,17 @@ for component in \
     llvm-ranlib llvm-strip clang-resource-headers; do
     cmake --install "$build" --strip --component "$component"
 done
-for pair in llvm-readobj:llvm-readelf llvm-symbolizer:llvm-addr2line ld.lld:ld; do
-    ln -sfn "${pair%:*}" "$prefix/bin/${pair#*:}"
-done
+if [[ $NDK_HOST == *-windows ]]; then
+    for pair in clang:clang++ llvm-readobj:llvm-readelf llvm-symbolizer:llvm-addr2line ld.lld:ld; do
+        alias="$prefix/bin/${pair#*:}.exe"
+        rm -f -- "$alias"
+        ln "$prefix/bin/${pair%:*}.exe" "$alias"
+    done
+else
+    for pair in llvm-readobj:llvm-readelf llvm-symbolizer:llvm-addr2line ld.lld:ld; do
+        ln -sfn "${pair%:*}" "$prefix/bin/${pair#*:}"
+    done
+fi
 if [[ $NDK_HOST == *-macos ]]; then
     for executable in "$prefix/bin/"*; do
         if [[ -f $executable && ! -L $executable ]]; then
@@ -104,6 +128,9 @@ if [[ $NDK_HOST == *-macos ]]; then
     done
     bash "$root/build-common/scripts/check-macho.sh" "$host_arch" 12.0 \
         "$prefix/bin/clang" "$prefix/bin/ld.lld" "$prefix/bin/llvm-readobj"
+elif [[ $NDK_HOST == *-windows ]]; then
+    "$prefix/bin/clang.exe" --version
+    "$prefix/bin/ld.lld.exe" --version
 else
     "$prefix/bin/clang" --version
     "$prefix/bin/ld.lld" --version

@@ -49,7 +49,7 @@ if [[ $mode == check-host-llvm ]]; then
 fi
 
 NDK_HOST=$("$python" scripts/host.py)
-SOURCE_DATE_EPOCH=$(jq -er '.source_date_epoch' locks/sources.json)
+SOURCE_DATE_EPOCH=$("$python" scripts/inputs.py --source-epoch)
 export NDK_HOST SOURCE_DATE_EPOCH
 
 if [[ $mode == build && $NDK_HOST == x86_64-macos && $(uname -m) == arm64 ]]; then
@@ -69,6 +69,34 @@ NDK_WORK=$(mktemp -d "$root/out/build.XXXXXXXX")
 printf 'Work directory: %s\n' "$NDK_WORK"
 mkdir -p "$NDK_WORK/tmp"
 export TMPDIR="$NDK_WORK/tmp"
+
+if [[ $NDK_HOST == *-windows ]]; then
+    if [[ $mode == host-llvm || -z $host_archive ]]; then
+        mkdir -p "$NDK_WORK/source"
+        tar --no-same-owner -xf "${WINDOWS_LLVM_SOURCE:?Set WINDOWS_LLVM_SOURCE to the prepared LLVM sources}" \
+            -C "$NDK_WORK/source"
+        bash scripts/build-host.sh
+        host_dir="$NDK_WORK/stage/host-llvm"
+    else
+        host_dir=$host_archive
+    fi
+    if [[ $mode == host-llvm ]]; then
+        destination=${host_archive:-out/host-llvm-$NDK_HOST}
+        if [[ -e $destination ]]; then
+            printf 'Host LLVM destination already exists: %s\n' "$destination" >&2
+            exit 1
+        fi
+        mv -- "$host_dir" "$destination"
+        printf '%s\n' "$destination"
+        exit
+    fi
+    ndk="$NDK_WORK/stage/ndk"
+    "$python" scripts/assemble-ndk.py --output "$ndk" \
+        --base-package "${BASE_PACKAGE:?Set BASE_PACKAGE to the matching Debian NDK package}" \
+        --host-llvm "$host_dir"
+    "$python" scripts/package.py "$ndk"
+    exit
+fi
 
 if [[ $mode == host-llvm ]]; then
     host_archive=${host_archive:-out/host-llvm-$NDK_HOST.tar.zst}

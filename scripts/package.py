@@ -25,6 +25,7 @@ def package(ndk: Path) -> Path:
     dist = ROOT / "out/dist"
     dist.mkdir(exist_ok=True)
     filename = package_name(lock)
+    windows = host_triplet().endswith("-windows")
     instant = datetime.fromtimestamp(lock["source_date_epoch"], timezone.utc)
     timestamp = (
         instant.year,
@@ -49,8 +50,13 @@ def package(ndk: Path) -> Path:
                 )
                 info.compress_type = ZIP_DEFLATED
                 info.compress_level = 4
+                if windows:
+                    info.create_system = 3
+                    executable = entry.suffix in {".exe", ".cmd"}
+                else:
+                    executable = bool(mode & 0o111)
                 info.external_attr = (
-                    stat.S_IFREG | (0o755 if mode & 0o111 else 0o644)
+                    stat.S_IFREG | (0o755 if executable else 0o644)
                 ) << 16
                 info.file_size = entry.stat().st_size
                 with bundle.open(info, "w") as dest, entry.open("rb") as src:

@@ -27,7 +27,7 @@ Both macOS packages use `toolchains/llvm/prebuilt/darwin-x86_64`, the path expec
 
 ## Select GitHub Actions build targets
 
-Run the Build workflow manually to choose host ABIs. It selects `x86_64-linux-gnu` by default. To build another subset, change the selected ABIs or choose `all` to build all six. A run on `main` updates the Nightly ZIPs for the selected ABIs once all of them pass verification. ZIPs for other ABIs stay available on the Nightly release.
+Run the Build workflow manually to choose host ABIs. It selects `x86_64-linux-gnu` by default. To build another subset, change the selected ABIs or choose `all` to build all eight. The two Windows jobs share the LLVM source archive prepared on Debian and build the host compiler on their respective native runners. A run on `main` updates the Nightly ZIPs for the selected ABIs once all of them pass verification. ZIPs for other ABIs stay available on the Nightly release.
 
 ## Reuse a host LLVM build
 
@@ -42,6 +42,22 @@ The archive contains the installed host tools and Clang resource headers. The ND
 
 If a completed Build uploaded the LLVM artifact before its branch cache write failed, dispatch Build with that run ID in `host_llvm_run` to recover the artifact on the same branch.
 
+## Windows
+
+Use native LLVM-MinGW, CMake, Ninja and Python 3.13 or later, plus a Bash environment with GNU Make, patch, tar and flock. Set `ZLIB_ROOT` to a native static zlib installation containing `include/zlib.h` and `lib/libzs.a`. Run `make windows-llvm-source` on Debian to fetch and patch the locked LLVM sources and prepare the common source archive.
+
+Transfer that archive to the Windows build machine. Run the following commands with Windows-native Python and the corresponding LLVM-MinGW binaries on `PATH`.
+
+```sh
+make host-llvm PYTHON=python.exe WINDOWS_LLVM_SOURCE=/path/to/windows-llvm-source.tar.gz
+make build PYTHON=python.exe HOST_LLVM=out/host-llvm-x86_64-windows \
+  BASE_PACKAGE=/path/to/aosstudio-ndk-28.2.13676358-x86_64-linux-gnu.zip
+```
+
+Use `out/host-llvm-aarch64-windows` on ARM64. Both Windows packages retain the `toolchains/llvm/prebuilt/windows-x86_64` path for CMake and AGP compatibility. Their compiler binaries match the architecture in the archive name. The Debian base supplies the Android headers and runtimes for the five device ABIs.
+
+Use `ndk-build.cmd` from an NDK directory without spaces. It requires native GNU Make as `mingw32-make.exe` and Python on `PATH`. Set `NDK_HOST_MAKE` and `NDK_HOST_PYTHON` to select the executables.
+
 ## Verify the ZIP
 
 On Linux, use a verification container with Bubblewrap user namespaces available. Run the dependency installer as root inside it:
@@ -52,6 +68,8 @@ make verify
 ```
 
 On macOS, run `gmake verify` with Python matching the NDK architecture. CI uses Xcode 27.2 on the `xcode-27` runner. macOS verification uses the system sandbox and checks the Mach-O architecture and minimum deployment version.
+
+On Windows, run `make verify PYTHON=python.exe` with native GNU Make and Ninja on `PATH`. Verification uses the locked SDK source, Windows SDK bundle and verification inputs. To use existing inputs, set `SDK_SOURCE` to the Windows-capable SDK checkout, `SDK_INPUTS` to its prepared verification inputs, or `SDK_BUNDLE` to the matching SDK bundle. The verifier installs the NDK through SDK Manager, checks Windows executable architecture, builds the five device ABIs with CMake, and verifies a signed JNI APK built offline with AGP and ndk-build.
 
 To verify with the macOS SDK PR artifacts, place the corresponding tarball in `out/verify-inputs/` under its original filename. Verification checks the cached archive against its locked SHA-256. [SDK PR #5 Build](https://github.com/aosstudio/sdk/actions/runs/47730276100)
 

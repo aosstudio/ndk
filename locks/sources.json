@@ -499,5 +499,10 @@
       "license": "AOSP public symbol map with upstream notices",
       "encoding": "base64"
     }
+  },
+  "windows_zlib_license": {
+    "url": "https://raw.githubusercontent.com/madler/zlib/v1.4/LICENSE",
+    "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+    "license": "Zlib"
   }
 }

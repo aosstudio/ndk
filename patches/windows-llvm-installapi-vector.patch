@@ -1,0 +1,12 @@
+Include the standard header for InstallAPI's vector type with LLVM-MinGW's libc++.
+
+--- a/clang/include/clang/InstallAPI/HeaderFile.h
++++ b/clang/include/clang/InstallAPI/HeaderFile.h
+@@ -19,6 +19,7 @@
+ #include "llvm/Support/Regex.h"
+ #include <optional>
+ #include <string>
++#include <vector>
+ 
+ namespace clang::installapi {
+ enum class HeaderType {

@@ -15,8 +15,9 @@ from build_common.fetch import fetch_verified, sha256_file
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "out/inputs"
 SOURCES = ROOT / "locks/sources.json"
-# Match r28c's sysroot install on filesystems that are usually case-insensitive.
-DARWIN_EXCLUDED_HEADERS = {
+# Match r28c's Darwin and Windows sysroot installs.
+# https://android.googlesource.com/platform/ndk/+/805836ef53231ef86dd5fcc5652a1c28d74f4bc4/ndk/checkbuild.py
+CASE_INSENSITIVE_EXCLUDED_HEADERS = {
     "linux/netfilter/xt_CONNMARK.h",
     "linux/netfilter/xt_DSCP.h",
     "linux/netfilter/xt_MARK.h",
@@ -51,6 +52,7 @@ class SourceLock(TypedDict):
     archives: dict[str, Input]
     patches: dict[str, Input]
     files: dict[str, Input]
+    windows_zlib_license: Input
 
 
 def read_lock() -> SourceLock:
@@ -113,7 +115,7 @@ def source_member(member: tarfile.TarInfo, target: str) -> tarfile.TarInfo | Non
         return None
     if (
         sys.platform == "darwin"
-        and member.name.removeprefix("./") in DARWIN_EXCLUDED_HEADERS
+        and member.name.removeprefix("./") in CASE_INSENSITIVE_EXCLUDED_HEADERS
     ):
         return None
     return tarfile.data_filter(member, target)
@@ -180,8 +182,12 @@ def main() -> None:
     )
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--host-llvm", action="store_true")
+    parser.add_argument("--source-epoch", action="store_true")
     args = parser.parse_args()
-    sources(args.stage, host_llvm=args.host_llvm)
+    if args.source_epoch:
+        print(read_lock()["source_date_epoch"])
+    else:
+        sources(args.stage, host_llvm=args.host_llvm)
 
 
 if __name__ == "__main__":

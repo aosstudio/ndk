@@ -10,6 +10,8 @@ AOSStudio NDK provides a source-built C and C++ toolchain. Revision `28.2.136763
 - `aarch64-linux-musl`
 - `aarch64-macos`
 - `x86_64-macos`
+- `x86_64-windows`
+- `aarch64-windows`
 
 The macOS packages support macOS 12 or later.
 

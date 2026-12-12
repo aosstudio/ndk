@@ -1,0 +1,5 @@
+x86_64-windows	89853ceeae5863c9e69b13576d0da910b586aff5b250a3a4c2951cd71b497158	https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-x86_64.zip
+aarch64-windows	cd0f47fbc4ce22b9b584fc57e0b9a0107fca4230c462c26302415834fa880d0a	https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-aarch64.zip
+zlib	4331355048e286908260fdbeaa0b8cf75ceaf2907c75855a093a6487c7032aaa	https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.4
+make	dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3	https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz
+base-ndk	b43589b4d9937fe3b425f585865948fca50ec0248d80080b43919f00de1ca61d	https://github.com/aosstudio/ndk/releases/download/latest/aosstudio-ndk-28.2.13676358-x86_64-linux-gnu.zip

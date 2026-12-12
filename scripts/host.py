@@ -1,21 +1,30 @@
 """Identify the host ABI of an NDK build or verification run."""
 
 import os
+import platform
+import sys
 
 
 def host_triplet(*, cross_compile: bool = False) -> str:
-    host = os.uname()
-    if host.sysname == "Darwin" and host.machine in {"arm64", "x86_64"}:
-        arch = "aarch64" if host.machine == "arm64" else host.machine
+    system = platform.system()
+    machine = platform.machine()
+    if sys.platform == "win32":
+        machine = os.environ.get("PROCESSOR_ARCHITEW6432", machine)
+        arch = {"amd64": "x86_64", "arm64": "aarch64"}.get(machine.lower())
+        if arch is None:
+            raise ValueError(f"Unsupported Windows NDK host: {machine}")
+        triplet = f"{arch}-windows"
+    elif system == "Darwin" and machine in {"arm64", "x86_64"}:
+        arch = "aarch64" if machine == "arm64" else machine
         triplet = f"{arch}-macos"
-    elif host.sysname == "Linux" and host.machine in {"x86_64", "aarch64"}:
+    elif system == "Linux" and machine in {"x86_64", "aarch64"}:
         try:
             glibc = os.confstr("CS_GNU_LIBC_VERSION")
         except (OSError, ValueError):
             glibc = None
-        triplet = f"{host.machine}-linux-{'gnu' if glibc else 'musl'}"
+        triplet = f"{machine}-linux-{'gnu' if glibc else 'musl'}"
     else:
-        raise ValueError(f"Unsupported NDK host: {host.sysname} {host.machine}")
+        raise ValueError(f"Unsupported NDK host: {system} {machine}")
 
     requested = os.environ.get("NDK_HOST", triplet)
     if requested == triplet or (
