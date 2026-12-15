@@ -37,7 +37,6 @@ tar -xf "$make_archive" -C "$tools"
 
 printf '%s\n' "$(cygpath -aw "$llvm/bin")" "$(cygpath -aw "$tools/bin")" >> "$GITHUB_PATH"
 if [[ $stage == build ]]; then
-    base=$(download base-ndk)
     zlib_archive=$(download zlib)
     tar -xf "$zlib_archive" -C "$tools"
     zlib=$(cygpath -am "$tools/zlib")
@@ -47,5 +46,5 @@ if [[ $stage == build ]]; then
         -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF
     cmake --build "$tools/zlib-build" --parallel "$jobs"
     cmake --install "$tools/zlib-build"
-    printf 'ZLIB_ROOT=%s\nBASE_PACKAGE=%s\n' "$zlib" "$(cygpath -am "$base")" >> "$GITHUB_ENV"
+    printf 'ZLIB_ROOT=%s\n' "$zlib" >> "$GITHUB_ENV"
 fi

@@ -16,7 +16,8 @@ STAGE = WORK / "stage"
 SOURCE = WORK / "source/ndk"
 LOCK = read_lock()
 REVISION = LOCK["revision"]
-HOST = "darwin-x86_64" if os.environ["NDK_HOST"].endswith("-macos") else LOCK["host"]
+NDK_HOST = os.environ["NDK_HOST"]
+HOST = "darwin-x86_64" if NDK_HOST.endswith("-macos") else LOCK["host"]
 WINDOWS_TOOLCHAIN = PurePosixPath("toolchains/llvm/prebuilt/windows-x86_64")
 
 
@@ -92,6 +93,17 @@ def install_metadata(
         )
 
 
+def install_unix_wrapper(ndk: Path) -> None:
+    wrapper = ndk / "ndk-build"
+    make_environment = (
+        'export GNUMAKE="${GNUMAKE:-gmake}"\n' if HOST == "darwin-x86_64" else ""
+    )
+    wrapper.write_text(
+        f'#!/bin/sh\n{make_environment}exec "$(dirname "$0")/build/ndk-build" "$@"\n'
+    )
+    wrapper.chmod(0o755)
+
+
 def assemble(ndk: Path, requested: list[str]) -> None:
     source_abis: dict[str, AbiInfo] = json.loads(
         (SOURCE / "meta/abis.json").read_text()
@@ -163,14 +175,7 @@ def assemble(ndk: Path, requested: list[str]) -> None:
                 wrapper.chmod(0o755)
 
     shutil.copytree(SOURCE / "build", ndk / "build")
-    wrapper = ndk / "ndk-build"
-    make_environment = (
-        'export GNUMAKE="${GNUMAKE:-gmake}"\n' if HOST == "darwin-x86_64" else ""
-    )
-    wrapper.write_text(
-        f'#!/bin/sh\n{make_environment}exec "$(dirname "$0")/build/ndk-build" "$@"\n'
-    )
-    wrapper.chmod(0o755)
+    install_unix_wrapper(ndk)
     major, minor, _ = REVISION.split(".")
     (ndk / "build/core/version.mk").write_text(
         f"NDK_MAJOR := {major}\nNDK_MINOR := {minor}\nNDK_BETA := 0\nNDK_CANARY := false\n"
@@ -240,17 +245,16 @@ def copy_windows_tool(source: str, destination: str) -> str:
     return destination
 
 
-def assemble_windows(ndk: Path, base: Path, host: Path) -> None:
-    arch = os.environ["NDK_HOST"].removesuffix("-windows")
-    triple = subprocess.check_output(
-        [host / "bin/clang.exe", "-dumpmachine"], text=True
-    ).strip()
-    if triple != f"{arch}-w64-windows-gnu":
-        raise ValueError(f"Unexpected Windows host Clang target: {triple}")
+def assemble_from_base(ndk: Path, base: Path, host: Path) -> None:
+    windows = NDK_HOST.endswith("-windows")
     source_toolchain = PurePosixPath("toolchains/llvm/prebuilt") / LOCK["host"]
+    toolchain = WINDOWS_TOOLCHAIN if windows else source_toolchain.parent / HOST
     prefix = PurePosixPath(f"ndk-{REVISION}")
     ndk.mkdir(parents=True)
-    shutil.copytree(host, ndk / WINDOWS_TOOLCHAIN, copy_function=copy_windows_tool)
+    if windows:
+        shutil.copytree(host, ndk / toolchain, copy_function=copy_windows_tool)
+    else:
+        shutil.copytree(host, ndk / toolchain)
     with ZipFile(base) as archive:
         for entry in archive.infolist():
             name = PurePosixPath(entry.filename)
@@ -266,18 +270,22 @@ def assemble_windows(ndk: Path, base: Path, host: Path) -> None:
             if path.is_relative_to(source_toolchain):
                 component = path.relative_to(source_toolchain)
                 if (
-                    component.as_posix().removeprefix("sysroot/usr/include/")
-                    in CASE_INSENSITIVE_EXCLUDED_HEADERS
-                ):
+                    windows or NDK_HOST.endswith("-macos")
+                ) and component.as_posix().removeprefix(
+                    "sysroot/usr/include/"
+                ) in CASE_INSENSITIVE_EXCLUDED_HEADERS:
                     continue
                 if component.parts[:1] == ("sysroot",) or (
                     component.parts[:2] == ("lib", "clang")
                     and component.parts[3:5] == ("lib", "linux")
                 ):
-                    path = WINDOWS_TOOLCHAIN / component
-                elif component.parts[:1] != ("bin",) or not re.fullmatch(
+                    path = toolchain / component
+                elif component.parts[:1] == ("bin",) and re.fullmatch(
                     r".+-android(?:eabi)?\d+-clang(?:\+\+)?", path.name
                 ):
+                    if not windows:
+                        path = toolchain / component
+                else:
                     continue
             elif path.name == "ndk-build" and len(path.parts) == 1:
                 continue
@@ -285,6 +293,17 @@ def assemble_windows(ndk: Path, base: Path, host: Path) -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(entry) as source, target.open("xb") as output:
                 shutil.copyfileobj(source, output, length=1024 * 1024)
+            if not windows and (entry.external_attr >> 16) & 0o111:
+                target.chmod(0o755)
+    if not windows:
+        install_unix_wrapper(ndk)
+        return
+    arch = NDK_HOST.removesuffix("-windows")
+    triple = subprocess.check_output(
+        [host / "bin/clang.exe", "-dumpmachine"], text=True
+    ).strip()
+    if triple != f"{arch}-w64-windows-gnu":
+        raise ValueError(f"Unexpected Windows host Clang target: {triple}")
     install_windows_wrappers(ndk)
     subprocess.run(
         [
@@ -328,7 +347,7 @@ def main() -> None:
     parser.add_argument("abis", nargs="*")
     args = parser.parse_args()
     if args.base_package is not None and args.host_llvm is not None:
-        assemble_windows(args.output, args.base_package, args.host_llvm)
+        assemble_from_base(args.output, args.base_package, args.host_llvm)
     elif args.abis:
         assemble(args.output, args.abis)
     else:
