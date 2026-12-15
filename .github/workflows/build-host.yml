@@ -12,8 +12,14 @@ on:
       image:
         required: true
         type: string
-      recovery-run:
+      base-package:
         type: string
+      verify:
+        type: boolean
+        default: true
+    outputs:
+      asset:
+        value: ${{ jobs.package.outputs.asset }}
 
 defaults:
   run:
@@ -26,107 +32,8 @@ env:
   DEVELOPER_DIR: ${{ endsWith(inputs.host, '-macos') && '/Applications/Xcode_27.2.app/Contents/Developer' || '' }}
 
 jobs:
-  host-llvm:
-    name: Build host LLVM
-    runs-on: ${{ inputs.runner }}
-    permissions:
-      actions: read
-      contents: write
-      packages: write
-    concurrency:
-      group: ndk-host-llvm-${{ github.ref }}-${{ inputs.host }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: endsWith(inputs.host, '-macos')
-        with:
-          python-version: '3.13'
-
-      - name: Prepare macOS tools
-        if: endsWith(inputs.host, '-macos')
-        run: brew install cmake jq ninja zstd
-
-      - name: Restore branch LLVM archive
-        id: restore
-        if: github.ref_type == 'branch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PYTHONPATH: build-common/python
-        run: python3 -B scripts/host-llvm-cache.py restore "out/$HOST_LLVM_ASSET"
-
-      - name: Check the LLVM recovery run
-        if: steps.restore.outputs.hit != 'true' && inputs.recovery-run != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RECOVERY_RUN: ${{ inputs.recovery-run }}
-        run: |
-          [[ "$RECOVERY_RUN" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RECOVERY_RUN" | jq -e \
-            --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" '
-              .event == "workflow_dispatch"
-              and .path == ".github/workflows/build.yml"
-              and .status == "completed"
-              and .head_repository.full_name == $repo
-              and .head_branch == $branch
-            '
-
-      - name: Recover host LLVM
-        if: steps.restore.outputs.hit != 'true' && inputs.recovery-run != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.recovery-run }}
-          name: ${{ env.HOST_LLVM_ASSET }}
-          path: out
-
-      - name: Verify recovered LLVM inputs
-        if: steps.restore.outputs.hit != 'true' && inputs.recovery-run != ''
-        run: bash scripts/build.sh check-host-llvm "out/$HOST_LLVM_ASSET"
-
-      - uses: ./build-common/actions/setup-oras
-        id: oras
-        if: steps.restore.outputs.hit != 'true' && inputs.recovery-run == ''
-        continue-on-error: true
-
-      - name: Build and archive host LLVM
-        if: steps.restore.outputs.hit != 'true' && inputs.recovery-run == ''
-        env:
-          ORAS_SETUP_OUTCOME: ${{ steps.oras.outcome }}
-        run: |
-          mkdir -p out
-          if [[ $NDK_HOST == *-macos ]]; then
-            make host-llvm HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(sysctl -n hw.logicalcpu)"
-          else
-            bash scripts/run-build-container.sh \
-              --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
-                sh scripts/install-host-deps.sh host-llvm
-                make host-llvm HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
-              '
-          fi
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ env.HOST_LLVM_ASSET }}
-          path: out/${{ env.HOST_LLVM_ASSET }}
-          archive: false
-          overwrite: true
-          if-no-files-found: error
-
-      - name: Store branch LLVM archive
-        if: github.ref_type == 'branch' && steps.restore.outputs.hit != 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PYTHONPATH: build-common/python
-        run: python3 -B scripts/host-llvm-cache.py store "out/$HOST_LLVM_ASSET"
-
   package:
-    name: Build Android runtimes and package the NDK
-    needs: host-llvm
+    name: ${{ inputs.base-package == '' && 'Build Android runtimes and package the Debian NDK' || 'Package the NDK' }}
     runs-on: ${{ inputs.runner }}
     permissions:
       contents: read
@@ -153,6 +60,13 @@ jobs:
           name: ${{ env.HOST_LLVM_ASSET }}
           path: out
 
+      - name: Download the Debian NDK
+        if: inputs.base-package != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.base-package }}
+          path: out/base
+
       - uses: ./build-common/actions/setup-oras
         id: oras
         continue-on-error: true
@@ -160,13 +74,14 @@ jobs:
       - name: Build the NDK
         id: build
         env:
+          BASE_PACKAGE: out/base/${{ inputs.base-package }}
           ORAS_SETUP_OUTCOME: ${{ steps.oras.outcome }}
         run: |
           if [[ $NDK_HOST == *-macos ]]; then
             make build HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(sysctl -n hw.logicalcpu)"
           else
             bash scripts/run-build-container.sh \
-              --env HOST_LLVM_ASSET --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
+              --env HOST_LLVM_ASSET --env BASE_PACKAGE --entrypoint /bin/sh "$BUILD_IMAGE" -ec '
                 sh scripts/install-host-deps.sh build
                 make build HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
               '
@@ -188,6 +103,7 @@ jobs:
   verify:
     name: Install the NDK and build JNI samples
     needs: package
+    if: inputs.verify
     runs-on: ${{ inputs.runner }}
     permissions:
       contents: read

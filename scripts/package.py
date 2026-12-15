@@ -10,8 +10,8 @@ from host import host_triplet
 from inputs import ROOT, SourceLock, read_lock
 
 
-def package_name(lock: SourceLock) -> str:
-    return f"aosstudio-ndk-{lock['revision']}-{host_triplet(cross_compile=True)}.zip"
+def package_name(lock: SourceLock, host: str) -> str:
+    return f"aosstudio-ndk-{lock['revision']}-{host}.zip"
 
 
 def package(ndk: Path) -> Path:
@@ -24,8 +24,9 @@ def package(ndk: Path) -> Path:
         raise ValueError(f"Expected NDK {revision} at {ndk}")
     dist = ROOT / "out/dist"
     dist.mkdir(exist_ok=True)
-    filename = package_name(lock)
-    windows = host_triplet().endswith("-windows")
+    host = host_triplet(cross_compile=True)
+    filename = package_name(lock, host)
+    windows = host.endswith("-windows")
     instant = datetime.fromtimestamp(lock["source_date_epoch"], timezone.utc)
     timestamp = (
         instant.year,
@@ -73,7 +74,7 @@ def main() -> None:
     action.add_argument("--name", action="store_true")
     args = parser.parse_args()
     if args.name:
-        print(package_name(read_lock()))
+        print(package_name(read_lock(), host_triplet(cross_compile=True)))
     else:
         print(package(args.ndk))
 

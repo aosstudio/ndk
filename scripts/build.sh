@@ -52,11 +52,9 @@ NDK_HOST=$("$python" scripts/host.py)
 SOURCE_DATE_EPOCH=$("$python" scripts/inputs.py --source-epoch)
 export NDK_HOST SOURCE_DATE_EPOCH
 
-if [[ $mode == build && $NDK_HOST == x86_64-macos && $(uname -m) == arm64 ]]; then
-    if ! /usr/bin/arch -x86_64 /usr/bin/true; then
-        printf 'Packaging the Intel NDK on Apple Silicon requires Rosetta to run the cross-built LLVM.\n' >&2
-        exit 1
-    fi
+if [[ $mode == build && $NDK_HOST != x86_64-linux-gnu ]]; then
+    : "${BASE_PACKAGE:?Set BASE_PACKAGE to the matching Debian x86-64 NDK ZIP}"
+    test -s "$BASE_PACKAGE"
 fi
 
 if [[ $NDK_HOST == *-linux-* ]]; then
@@ -90,15 +88,7 @@ if [[ $NDK_HOST == *-windows ]]; then
         printf '%s\n' "$destination"
         exit
     fi
-    ndk="$NDK_WORK/stage/ndk"
-    "$python" scripts/assemble-ndk.py --output "$ndk" \
-        --base-package "${BASE_PACKAGE:?Set BASE_PACKAGE to the matching Debian NDK package}" \
-        --host-llvm "$host_dir"
-    "$python" scripts/package.py "$ndk"
-    exit
-fi
-
-if [[ $mode == host-llvm ]]; then
+elif [[ $mode == host-llvm ]]; then
     host_archive=${host_archive:-out/host-llvm-$NDK_HOST.tar.zst}
     "$python" scripts/inputs.py --stage "$NDK_WORK" --host-llvm
     bash scripts/build-host.sh
@@ -111,18 +101,29 @@ if [[ $mode == host-llvm ]]; then
     fi
     mv -- "$NDK_WORK/host-llvm.tar.zst" "$host_archive"
     exit
-fi
-
-if [[ -n $host_archive ]]; then
+elif [[ -n $host_archive ]]; then
     mkdir -p "$NDK_WORK/stage"
     extract_host_archive -x --no-same-owner -C "$NDK_WORK/stage"
     check_host_inputs "$NDK_WORK/stage/host-llvm.inputs"
+    host_dir="$NDK_WORK/stage/host-llvm"
+elif [[ $NDK_HOST != x86_64-linux-gnu ]]; then
+    "$python" scripts/inputs.py --stage "$NDK_WORK" --host-llvm
+    bash scripts/build-host.sh
+    host_dir="$NDK_WORK/stage/host-llvm"
 fi
+
+ndk="$NDK_WORK/stage/ndk"
+if [[ $NDK_HOST != x86_64-linux-gnu ]]; then
+    "$python" scripts/assemble-ndk.py --output "$ndk" \
+        --base-package "$BASE_PACKAGE" --host-llvm "$host_dir"
+    if [[ $NDK_HOST == aarch64-linux-* ]]; then
+        patch --batch --forward --fuzz=0 -p1 -d "$ndk" < patches/linux-arm64-ndk-build.patch
+    fi
+    "$python" scripts/package.py "$ndk"
+    exit
+fi
+
 "$python" scripts/inputs.py --stage "$NDK_WORK"
-if [[ $NDK_HOST == aarch64-linux-* ]]; then
-    patch --batch --forward --fuzz=0 -p1 -d "$NDK_WORK/source/ndk" \
-        < patches/linux-arm64-ndk-build.patch
-fi
 if [[ -z $host_archive ]]; then
     bash scripts/build-host.sh
 fi
@@ -135,6 +136,5 @@ done < <(jq -r '.abis[]' locks/sources.json)
 for abi in "${abis[@]}"; do
     bash scripts/build-runtimes.sh "$abi"
 done
-ndk="$NDK_WORK/stage/ndk"
 "$python" scripts/assemble-ndk.py --output "$ndk" "${abis[@]}"
 "$python" scripts/package.py "$ndk"

@@ -1,23 +1,34 @@
 # Build the NDK
 
+## Shared Android files
+
+Build the Debian x86-64 NDK first. It produces the Android sysroot, compiler-rt builtins, libunwind and C++ libraries for all five device ABIs. Each other host combines those files with its own LLVM tools. Use the Debian ZIP from the same source revision for `BASE_PACKAGE`.
+
 ## Linux
 
-Use a disk-backed checkout in Debian 13 for glibc or Alpine 3.24 for musl. Both support native builds on x86-64 and ARM64. Initialize `build-common` with `git submodule update --init`. Run the dependency installer as root inside the build container. Allow about 12 GiB of free disk space for the build and separate space for verification.
+Use a disk-backed checkout in Debian 13 for glibc or Alpine 3.24 for musl. Both support native builds on x86-64 and ARM64. Initialize `build-common` with `git submodule update --init`. The following commands build the Debian x86-64 package. Run the dependency installer as root inside the build container. Allow about 12 GiB of free disk space for the build and separate space for verification.
 
 ```sh
 sh scripts/install-host-deps.sh host-llvm
 make build JOBS="$(nproc)"
 ```
 
-The build downloads its pinned inputs to `out/inputs/`. Run `make fetch` to cache them independently. The source lock records SHA-256 for files and stable archives. For Gitiles generated archives it records a digest over file paths, permissions, contents and symlink targets. The compiler, linker, runtime libraries and link stubs are built locally. The public sysroot headers come from the pinned upstream header tree. The release manifest commit supplies the build and ZIP timestamp. The build remaps local compiler paths, and the ZIP gives executable files mode `0755` and all other files mode `0644`. The ZIP includes upstream notices. The source lock is recorded in the repository revision linked from the release.
+For ARM64 or musl, install the host dependencies in the corresponding container and pass the Debian archive to the build.
+
+```sh
+make build BASE_PACKAGE=/path/to/aosstudio-ndk-28.2.13676358-x86_64-linux-gnu.zip JOBS="$(nproc)"
+```
+
+The build downloads its pinned inputs to `out/inputs/`. Run `make fetch` to cache them independently. The source lock records SHA-256 for files and stable archives. For Gitiles generated archives it records a digest over file paths, permissions, contents and symlink targets. Each host builds its compiler and linker. Debian builds the target libraries and link stubs. The public sysroot headers come from the pinned upstream header tree. The release manifest commit supplies the build and ZIP timestamp. The build remaps local compiler paths, and the ZIP gives executable files mode `0755` and all other files mode `0644`. The ZIP includes upstream notices. The source lock is recorded in the repository revision linked from the release.
 
 The output is `out/dist/aosstudio-ndk-28.2.13676358-<host-triplet>.zip`. The host triplet comes from the build environment. Set `NDK_HOST` to assert the ABI when using a container. Nightly publishes each ZIP under its original filename. All four Linux packages use the r28 SDK layout's `toolchains/llvm/prebuilt/linux-x86_64` path for CMake and AGP compatibility. The binaries in that path are native to the host named in the ZIP filename. Intermediate files stay in the work directory printed by the build.
 
 ## macOS
 
-Use Xcode 27.2, Python 3.13 or later, CMake, Ninja, GNU Make (`gmake`), jq and Zstandard. Run the build from a disk-backed checkout. On Apple Silicon, setting `NDK_HOST=x86_64-macos` cross-compiles host LLVM with native TableGen tools. Building the Android runtimes and running verification for that package uses Rosetta to execute the Intel LLVM tools.
+Use Xcode 27.2, Python 3.13 or later, CMake, Ninja, GNU Make (`gmake`), jq and Zstandard. Run the build from a disk-backed checkout. On Apple Silicon, setting `NDK_HOST=x86_64-macos` cross-compiles host LLVM with native TableGen tools. Verification of the Intel package uses Rosetta.
 
 ```sh
+export BASE_PACKAGE=/path/to/aosstudio-ndk-28.2.13676358-x86_64-linux-gnu.zip
 gmake build JOBS="$(sysctl -n hw.logicalcpu)"
 gmake host-llvm NDK_HOST=x86_64-macos JOBS="$(sysctl -n hw.logicalcpu)"
 gmake build NDK_HOST=x86_64-macos HOST_LLVM=out/host-llvm-x86_64-macos.tar.zst
@@ -27,11 +38,11 @@ Both macOS packages use `toolchains/llvm/prebuilt/darwin-x86_64`, the path expec
 
 ## Select GitHub Actions build targets
 
-Run the Build workflow manually to choose host ABIs. It selects `x86_64-linux-gnu` by default. To build another subset, change the selected ABIs or choose `all` to build all eight. The two Windows jobs share the LLVM source archive prepared on Debian and build the host compiler on their respective native runners. A run on `main` updates the Nightly ZIPs for the selected ABIs once all of them pass verification. ZIPs for other ABIs stay available on the Nightly release.
+Run the Build workflow manually to choose host ABIs. It selects `x86_64-linux-gnu` by default. To build another subset, change the selected ABIs or choose `all` to build all eight. Build prepares the Debian base once per run, including when the selected hosts omit Debian. Only selected ZIPs are published. Windows verification retries reuse the uploaded ZIPs and skip the base build when no Unix hosts are selected. The two Windows jobs share the LLVM source archive prepared on Debian and build the host compiler on their respective native runners. A run on `main` updates the Nightly ZIPs for the selected ABIs once all of them pass verification. ZIPs for other ABIs stay available on the Nightly release.
 
 ## Reuse a host LLVM build
 
-Install `zstd` to build the host compiler separately and pass its archive to the NDK build.
+Install `zstd` to build the host compiler separately and pass its archive to the NDK build. This example runs on Debian x86-64. Other Unix hosts also require `BASE_PACKAGE`.
 
 ```sh
 make host-llvm JOBS="$(nproc)"
