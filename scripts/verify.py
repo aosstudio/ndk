@@ -495,7 +495,7 @@ def main() -> None:
     revision = lock["revision"]
     host = host_triplet()
     toolchain_dir = "darwin-x86_64" if host.endswith("-macos") else lock["host"]
-    archive = OUT / "dist" / package_name(lock)
+    archive = OUT / "dist" / package_name(lock, host)
     if not archive.is_file():
         raise FileNotFoundError(f"Run make build before verification: {archive}")
     work = Path(mkdtemp(prefix="verify.", dir=OUT))
