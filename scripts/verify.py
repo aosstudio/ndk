@@ -4,6 +4,7 @@ from importlib import import_module
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -158,6 +159,34 @@ def verify_host_tools(tools: Path, host: str) -> None:
         )
 
 
+def verify_ndk_stack(ndk: Path, symbols: Path, elf: str) -> None:
+    function = "Java_demo_jniapp_MainActivity_message"
+    address = re.search(rf"\d+:\s+([0-9a-f]+)\s+.*\b{function}$", elf, re.MULTILINE)
+    build_id = re.search(r"Build ID: ([0-9a-f]+)", elf)
+    if not address or not build_id:
+        raise ValueError("Missing JNI symbol or build ID in the CMake fixture")
+    launcher = ndk / ("ndk-stack.cmd" if sys.platform == "win32" else "ndk-stack")
+    frame = f"pc {address[1]}  /data/app/libgreeting.so"
+    # A missing llvm-readelf would let ndk-stack silently use stale symbols.
+    stale = "0" * len(build_id[1])
+    trace = (
+        "*** " * 15
+        + "***\n"
+        + f"    #00 {frame} (BuildId: {build_id[1]})\n"
+        + f"    #01 {frame} (BuildId: {stale})\n"
+    )
+    result = subprocess.check_output(
+        [launcher, "-sym", symbols], input=trace, text=True
+    )
+    (symbols / "stack.txt").write_text(result)
+    if (
+        result.count(function) != 1
+        or not re.search(r"greeting\.cpp:[1-9]\d*", result)
+        or "Mismatched build id" not in result
+    ):
+        raise ValueError(f"Could not symbolize the JNI frame: {result}")
+
+
 def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
     source = ROOT / "tests/jni-app/src/main/jni"
     for abi in abis:
@@ -177,6 +206,7 @@ def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
                     f"-DANDROID_ABI={abi}",
                     f"-DANDROID_PLATFORM=android-{api}",
                     f"-DANDROID_STL={stl}",
+                    "-DCMAKE_BUILD_TYPE=Debug",
                 ],
                 check=True,
             )
@@ -186,6 +216,9 @@ def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
                     readelf,
                     "--file-header",
                     "--dynamic-table",
+                    "--dyn-syms",
+                    "--notes",
+                    "--wide",
                     directory / "libgreeting.so",
                 ],
                 text=True,
@@ -195,6 +228,8 @@ def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
             shared = "Shared library: [libc++_shared.so]" in elf
             if machine != MACHINES[abi] or shared != (stl == "c++_shared"):
                 raise ValueError(f"Unexpected CMake ELF for {abi} and {stl}: {machine}")
+            if abi == "x86_64" and stl == "c++_shared":
+                verify_ndk_stack(ndk, directory, elf)
 
 
 def update_agp_metadata(metadata: Path, agp: Path) -> None:

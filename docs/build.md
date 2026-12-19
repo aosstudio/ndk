@@ -86,6 +86,10 @@ To verify with the macOS SDK PR artifacts, place the corresponding tarball in `o
 
 Verification selects the SDK and JDK for the native host. It adds the ZIP to a scratch SDK repository and installs it in the standard side-by-side NDK directory. Linux verification checks the host toolchain's ELF architecture and loader and applies the x86-64 ISA baseline check on x86-64. CMake builds all five Android target ABIs with both shared and static libc++. AGP and `ndk-build` build an x86-64 JNI APK in a network-isolated sandbox. The APK check covers its v2 signature, JNI symbol, C++ runtime, and 16 KiB page alignment. The verification lock pins the SDK, JDK and AGP Nightlies by SHA-256.
 
+The CMake verification also feeds a native crash frame to the installed `ndk-stack` launcher. It checks that a matching ELF build ID resolves to the JNI function and source line and that a stale build ID produces a warning without a second symbolized frame. This check uses the x86-64 debug library and requires no emulator.
+
 ## Package coverage
+
+The [upstream r28c ndk-stack implementation](https://android.googlesource.com/platform/ndk/+/805836ef53231ef86dd5fcc5652a1c28d74f4bc4/ndkstack.py) ships as a Python application under `prebuilt/<host>/bin`. The launcher uses the host Python interpreter. The application locates the matching LLVM tools inside the NDK, independently of the system LLVM installation.
 
 The supported native API range is 21–35 for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. Experimental `riscv64` targets API 35. The `ndk-build` launcher uses the host's GNU Make and Python 3. Set `NDK_HOST_PYTHON=python3` when the host provides Python only as `python3`. This package focuses on C/C++ application builds and excludes LLDB, sanitizer runtimes and the API-specific static platform archives.

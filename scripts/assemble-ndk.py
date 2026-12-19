@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 from typing import TypedDict
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from inputs import CACHE, CASE_INSENSITIVE_EXCLUDED_HEADERS, ROOT, fetch, read_lock
 
@@ -19,6 +19,11 @@ REVISION = LOCK["revision"]
 NDK_HOST = os.environ["NDK_HOST"]
 HOST = "darwin-x86_64" if NDK_HOST.endswith("-macos") else LOCK["host"]
 WINDOWS_TOOLCHAIN = PurePosixPath("toolchains/llvm/prebuilt/windows-x86_64")
+
+
+def stack_app(tag: str) -> PurePosixPath:
+    # ndkstack.py derives the LLVM toolchain host tag from its own path.
+    return PurePosixPath("prebuilt", tag, "bin", "ndk-stack.pyz")
 
 
 class AbiInfo(TypedDict):
@@ -102,6 +107,12 @@ def install_unix_wrapper(ndk: Path) -> None:
         f'#!/bin/sh\n{make_environment}exec "$(dirname "$0")/build/ndk-build" "$@"\n'
     )
     wrapper.chmod(0o755)
+    launcher = ndk / "ndk-stack"
+    launcher.write_text(
+        "#!/bin/sh\n"
+        f'exec "${{NDK_HOST_PYTHON:-python3}}" "$(dirname "$0")/{stack_app(HOST)}" "$@"\n'
+    )
+    launcher.chmod(0o755)
 
 
 def assemble(ndk: Path, requested: list[str]) -> None:
@@ -175,6 +186,10 @@ def assemble(ndk: Path, requested: list[str]) -> None:
                 wrapper.chmod(0o755)
 
     shutil.copytree(SOURCE / "build", ndk / "build")
+    app = ndk / stack_app(HOST)
+    app.parent.mkdir(parents=True)
+    with ZipFile(app, "w") as package:
+        package.writestr(ZipInfo("__main__.py"), (SOURCE / "ndkstack.py").read_bytes())
     install_unix_wrapper(ndk)
     major, minor, _ = REVISION.split(".")
     (ndk / "build/core/version.mk").write_text(
@@ -235,6 +250,13 @@ def install_windows_wrappers(ndk: Path) -> None:
         )
     shutil.rmtree(ndk / "toolchains/llvm/prebuilt" / LOCK["host"])
     (ndk / "ndk-build.cmd").write_bytes(b'@"%~dp0build\\ndk-build.cmd" %*\r\n')
+    (ndk / "ndk-stack.cmd").write_text(
+        "@echo off\nsetlocal\n"
+        'if not defined NDK_HOST_PYTHON set "NDK_HOST_PYTHON=python"\n'
+        f'"%NDK_HOST_PYTHON%" "%~dp0{stack_app(WINDOWS_TOOLCHAIN.name)}" %*\n',
+        encoding="ascii",
+        newline="\r\n",
+    )
 
 
 def copy_windows_tool(source: str, destination: str) -> str:
@@ -287,7 +309,9 @@ def assemble_from_base(ndk: Path, base: Path, host: Path) -> None:
                         path = toolchain / component
                 else:
                     continue
-            elif path.name == "ndk-build" and len(path.parts) == 1:
+            elif path == stack_app(LOCK["host"]):
+                path = stack_app(toolchain.name)
+            elif path.as_posix() in {"ndk-build", "ndk-stack"}:
                 continue
             target = ndk / path
             target.parent.mkdir(parents=True, exist_ok=True)
