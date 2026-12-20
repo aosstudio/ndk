@@ -1,9 +1,5 @@
 {
   "sdk_source": {
-    "url": "https://codeload.github.com/aosstudio/sdk/tar.gz/04c801d06bce8027a1ab53f030d34ff8ccc61c18",
-    "sha256": "603cf43783a9289b7438e2a1e2f36e0289b6903d7e1476845e206939e5f1022a"
-  },
-  "windows_sdk_source": {
     "url": "https://codeload.github.com/aosstudio/sdk/tar.gz/6057c65e74f7aded916a62b83b1fc06f84258893",
     "sha256": "dcfa34b862d690c297edc2c1050c907b48229c3a4ffa2911fd9e07fc622a2694"
   },
@@ -92,8 +88,12 @@
     }
   },
   "agp": {
-    "name": "aosstudio-agp-9.5.2-maven.tar.gz",
-    "url": "https://github.com/aosstudio/agp/releases/download/latest/aosstudio-agp-9.5.2-maven.tar.gz",
-    "sha256": "faf54a77de143d64dd59fbfb72ccc5bf54f4ba6e627f9eaee677eac81c93e6c2"
+    "name": "aosstudio-agp-9.5.3-maven.tar.gz",
+    "url": "https://github.com/aosstudio/agp/releases/download/latest/aosstudio-agp-9.5.3-maven.tar.gz",
+    "sha256": "7cd92c69b0062407dff6bb5b49e8f054b9fcfa246e70ebaa9cb1b808881669e6"
+  },
+  "agp_inputs": {
+    "url": "https://raw.githubusercontent.com/aosstudio/agp/83c49fd7ddf0184788411586ef838e88a993c25b/locks/inputs.json",
+    "sha256": "863d4c30467dd9ab6efdc342f6a41944b76d2d9316c80f39d8d0bee7f851247f"
   }
 }

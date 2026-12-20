@@ -125,9 +125,6 @@ def assemble(ndk: Path, requested: list[str]) -> None:
         info["min_os_version"] = (
             platforms["max"] if abi == "riscv64" else platforms["min"]
         )
-        for file in ("libc++abi.a", "libc++_static.a", "libc++_shared.so"):
-            if not (STAGE / "runtimes" / abi / "lib" / file).is_file():
-                raise ValueError(f"Missing built runtime for {abi}: {file}")
 
     host = STAGE / "host-llvm"
     version = subprocess.check_output([host / "bin/clang", "--version"], text=True)
@@ -144,23 +141,30 @@ def assemble(ndk: Path, requested: list[str]) -> None:
         ).strip()
     )
     shutil.copytree(STAGE / "sysroot/usr/include", toolchain / "sysroot/usr/include")
-    first_headers = STAGE / "runtimes" / next(iter(abis)) / "include/c++/v1"
-    shutil.copytree(first_headers, toolchain / "sysroot/usr/include/c++/v1")
+    headers = toolchain / "sysroot/usr/include/c++/v1"
+    shutil.copytree(WORK / "source/libcxx-headers", headers)
+    runtimes = WORK / "intake/runtimes_ndk_cxx"
+    clang_lib = resource / "lib/linux"
 
     for abi, info in abis.items():
         runtime_arch = {"arm64": "aarch64", "x86": "i386"}.get(
             info["arch"], info["arch"]
         )
-        (resource / "lib/linux" / runtime_arch / "libatomic.a").write_text(
+        triple = info["triple"]
+        builtins = f"libclang_rt.builtins-{triple.partition('-')[0]}-android.a"
+        (clang_lib / runtime_arch).mkdir(parents=True)
+        shutil.copy2(runtimes / builtins, clang_lib)
+        shutil.copy2(runtimes / runtime_arch / "libunwind.a", clang_lib / runtime_arch)
+        (clang_lib / runtime_arch / "libatomic.a").write_text(
             "/* The atomic operations are provided by compiler-rt builtins. */\n"
         )
-        triple = info["triple"]
         library = toolchain / "sysroot/usr/lib" / triple
         shutil.copytree(STAGE / "sysroot/usr/lib" / triple, library)
-        runtime = STAGE / "runtimes" / abi
-        if (runtime / "include/c++/v1/__config_site").read_bytes() != (
-            first_headers / "__config_site"
-        ).read_bytes():
+        runtime = WORK / "source/android-libcxx" / runtime_arch
+        config = runtime / "include/c++/v1/__config_site"
+        if not (headers / "__config_site").exists():
+            shutil.copy2(config, headers)
+        elif config.read_bytes() != (headers / "__config_site").read_bytes():
             raise ValueError(f"libc++ configuration differs for {abi}")
         for name in (
             "libc++abi.a",
@@ -216,6 +220,7 @@ def assemble(ndk: Path, requested: list[str]) -> None:
         "bionic": WORK / "source/bionic/libc/NOTICE",
         "sysroot": WORK / "intake/sysroot-NOTICE",
         "llvm": WORK / "source/llvm-project/llvm/LICENSE.TXT",
+        "clang-runtimes": WORK / "intake/clang-NOTICE",
         "compiler-rt": WORK / "source/llvm-project/compiler-rt/LICENSE.TXT",
         "libcxx": WORK / "source/llvm-project/libcxx/LICENSE.TXT",
         "libcxxabi": WORK / "source/llvm-project/libcxxabi/LICENSE.TXT",

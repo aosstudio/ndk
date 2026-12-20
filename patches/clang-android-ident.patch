@@ -1,0 +1,21 @@
+Use the r28c Android producer string for llvm.ident. The NDK's ELF
+.comment participates in byte-for-byte APK comparisons. Keep the host
+driver version, preprocessor macros and debug producer unchanged.
+
+--- a/clang/lib/CodeGen/CodeGenModule.cpp
++++ b/clang/lib/CodeGen/CodeGenModule.cpp
+@@ -7252,7 +7252,13 @@
+ void CodeGenModule::EmitVersionIdentMetadata() {
+   llvm::NamedMDNode *IdentMetadata =
+     TheModule.getOrInsertNamedMetadata("llvm.ident");
+-  std::string Version = getClangFullVersion();
++  std::string Version =
++      getTriple().isAndroid()
++          ? "Android (13624864, +pgo, +bolt, +lto, +mlgo, based on r530567e) "
++            "clang version " CLANG_VERSION_STRING
++            " (https://android.googlesource.com/"
++            "toolchain/llvm-project 97a699bf4812a18fb657c2779f5296a4ab2694d2)"
++          : getClangFullVersion();
+   llvm::LLVMContext &Ctx = TheModule.getContext();
+
+   llvm::Metadata *IdentNode[] = {llvm::MDString::get(Ctx, Version)};

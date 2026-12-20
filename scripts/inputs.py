@@ -107,6 +107,9 @@ def fetch_all(downloads: list[tuple[Path, Input]]) -> None:
 
 
 def source_member(member: tarfile.TarInfo, target: str) -> tarfile.TarInfo | None:
+    # The generic libc++ archive links to the host configuration. Use Android's.
+    if member.name == "__config_site" and member.issym():
+        return None
     # Bionic's formatting configuration references a separate AOSP project.
     if (
         member.name == ".clang-format"
@@ -148,6 +151,8 @@ def sources(directory: Path | None, *, host_llvm: bool) -> None:
         ("ndk.tar.gz", source / "ndk"),
         ("bionic.tar.gz", source / "bionic"),
         ("r28c-headers.tar.gz", source / "r28c-public-headers"),
+        ("android-libcxx.tar.gz", source / "android-libcxx"),
+        ("libcxx-headers.tar.gz", source / "libcxx-headers"),
     ):
         if filename in archives:
             with tarfile.open(CACHE / "archives" / filename) as archive:
@@ -160,8 +165,10 @@ def sources(directory: Path | None, *, host_llvm: bool) -> None:
             directory / "intake",
             ignore=shutil.ignore_patterns(".fetch-*"),
         )
-    for filename in lock["patches"]:
-        print(f"Applying {filename}", flush=True)
+    patches = [CACHE / "patches" / filename for filename in lock["patches"]]
+    patches.append(ROOT / "patches/clang-android-ident.patch")
+    for patch in patches:
+        print(f"Applying {patch.name}", flush=True)
         subprocess.run(
             [
                 "patch",
@@ -169,7 +176,7 @@ def sources(directory: Path | None, *, host_llvm: bool) -> None:
                 "-N",
                 "-p1",
                 "-i",
-                str(CACHE / "patches" / filename),
+                str(patch),
             ],
             cwd=source / "llvm-project",
             check=True,

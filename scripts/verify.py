@@ -17,7 +17,7 @@ from zipfile import ZIP_STORED, ZipFile
 from build_common.fetch import sha256_file
 
 from host import host_triplet
-from inputs import ROOT, Input, ReleaseAsset, SourceLock, fetch, fetch_all, read_lock
+from inputs import ROOT, Input, ReleaseAsset, fetch, fetch_all, read_lock
 from package import package_name
 
 OUT = ROOT / "out"
@@ -40,7 +40,7 @@ HOST_LOADERS = {
 
 class VerificationLock(TypedDict):
     sdk_source: Input
-    windows_sdk_source: Input
+    agp_inputs: Input
     sdk: dict[str, ReleaseAsset]
     jdk: dict[str, ReleaseAsset]
     agp: ReleaseAsset
@@ -218,6 +218,7 @@ def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
                     "--dynamic-table",
                     "--dyn-syms",
                     "--notes",
+                    "--string-dump=.comment",
                     "--wide",
                     directory / "libgreeting.so",
                 ],
@@ -228,69 +229,78 @@ def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
             shared = "Shared library: [libc++_shared.so]" in elf
             if machine != MACHINES[abi] or shared != (stl == "c++_shared"):
                 raise ValueError(f"Unexpected CMake ELF for {abi} and {stl}: {machine}")
+            # These strings survive AGP stripping and affect the packaged APK.
+            if (
+                "based on r530567e) clang version 19.0.1" not in elf
+                or "Linker: LLD 19.0.1" not in elf
+                or "AOSStudio clang version" in elf
+            ):
+                raise ValueError(f"Unexpected r28c ELF producer for {abi} and {stl}")
             if abi == "x86_64" and stl == "c++_shared":
                 verify_ndk_stack(ndk, directory, elf)
 
 
-def update_agp_metadata(metadata: Path, agp: Path) -> None:
-    tree = ET.parse(metadata)
-    namespace = {"g": GRADLE_VERIFICATION}
-    for module in tree.findall("g:components/g:component", namespace):
-        group, name, version = (
-            module.attrib[key] for key in ("group", "name", "version")
-        )
-        if group != "com.android.tools.build" or name not in {"builder", "gradle"}:
-            continue
-        for artifact in module.findall("g:artifact", namespace):
-            file = (
-                agp / group.replace(".", "/") / name / version / artifact.attrib["name"]
+def prepare_maven(work: Path, records: VerificationLock) -> None:
+    # Pin the exact runtime dependency graph used to build the AGP release.
+    lock = CACHE / "agp-inputs.json"
+    fetch(lock, records["agp_inputs"])
+    files: dict[str, Input] = json.loads(lock.read_text())["files"]
+    downloads = [
+        (CACHE / "maven" / name, entry)
+        for name, entry in files.items()
+        if name.startswith("dependencies/")
+    ]
+    fetch_all(downloads)
+    maven = work / "maven"
+    maven.mkdir()
+    (agp,) = (work / "agp").glob("*/maven")
+    agp.rename(maven / "agp")
+    digests = {p: sha256_file(p) for p in (maven / "agp").rglob("*") if p.is_file()}
+    for cached, entry in downloads:
+        dest = maven / cached.relative_to(CACHE / "maven")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.hardlink_to(cached)
+        digests[dest] = entry["sha256"]
+
+    root = ET.Element("verification-metadata", xmlns=GRADLE_VERIFICATION)
+    components = ET.SubElement(root, "components")
+    modules: dict[Path, ET.Element] = {}
+    for path, digest in digests.items():
+        if path.parent not in modules:
+            _, *group, name, version = path.parent.relative_to(maven).parts
+            modules[path.parent] = ET.SubElement(
+                components,
+                "component",
+                group=".".join(group),
+                name=name,
+                version=version,
             )
-            for checksum in artifact.findall("g:sha256", namespace):
-                checksum.set("value", sha256_file(file))
-                checksum.set("origin", "AOSStudio AGP Nightly for this run")
-    ET.register_namespace("", GRADLE_VERIFICATION)
-    tree.write(metadata, encoding="utf-8", xml_declaration=True)
+        artifact = ET.SubElement(modules[path.parent], "artifact", name=path.name)
+        ET.SubElement(artifact, "sha256", value=digest)
+    target = work / "project/gradle/verification-metadata.xml"
+    target.parent.mkdir()
+    ET.ElementTree(root).write(target, encoding="utf-8", xml_declaration=True)
 
 
 def verify_apk(
-    work: Path,
-    source: Path,
-    sdk: Path,
-    readelf: Path,
-    gradle: Path,
-    windows_inputs: Path | None = None,
+    work: Path, source: Path, sdk: Path, readelf: Path, gradle: Path, jdk: Path
 ) -> None:
     project = work / "project"
-    project.mkdir()
-    fixture = source / "examples/built-in"
-    shutil.copyfile(fixture / "build.gradle", project / "build.gradle")
-    shutil.copytree(fixture / "gradle", project / "gradle")
-    shutil.copytree(ROOT / "tests/jni-app", project / "jni-app")
-    (project / "settings.gradle").write_text("include 'jni-app'\n")
-    input_root = windows_inputs if windows_inputs is not None else work
-    update_agp_metadata(
-        project / "gradle/verification-metadata.xml", input_root / "maven/agp"
-    )
     for name in ("tmp", "home", "gradle-cache"):
         (work / name).mkdir()
     sys.path.insert(0, str(source / "scripts"))
     runtime = import_module("sdk_runtime")
-    if windows_inputs is not None:
-        sandbox = runtime.SdkRuntime(None, windows_inputs / "jdk")
-    else:
-        sandbox = runtime.Sandbox(None, work / "jdk")
+    sandbox = runtime.SdkRuntime(None, jdk)
     if Path("/etc/alternatives").is_dir():
         sandbox.bind(Path("/etc/alternatives"), "/etc/alternatives")
     sdk_root = sandbox.bind(sdk, "/mnt/sdk")
-    maven = sandbox.bind(input_root / "maven", "/mnt/inputs")
-    if windows_inputs is None:
-        sandbox.bind(CACHE / "maven/dependencies", "/mnt/inputs/dependencies")
+    maven = sandbox.bind(work / "maven", "/mnt/inputs")
     gradle_root = sandbox.bind(gradle, "/mnt/gradle")
     project_root = sandbox.bind(project, "/mnt/output/project", writable=True)
     home = sandbox.bind(work / "home", "/mnt/output/home", writable=True)
     temp = sandbox.bind(work / "tmp", "/mnt/output/tmp", writable=True)
     gradle_cache = sandbox.bind(
-        input_root / "gradle-cache", "/mnt/output/gradle-cache", writable=True
+        work / "gradle-cache", "/mnt/output/gradle-cache", writable=True
     )
     sandbox.bind(work / "tmp", "/tmp", writable=True)
     environment = {
@@ -316,7 +326,7 @@ def verify_apk(
         environment["GNUMAKE"] = sandbox.bind(Path(gnumake).resolve(), "/mnt/host-make")
         environment["NDK_HOST_PYTHON"] = str(interpreter)
         environment["LC_ALL"] = "en_US.UTF-8"
-    if windows_inputs is not None:
+    if sys.platform == "win32":
         native_make = shutil.which("mingw32-make.exe")
         if native_make is None:
             raise FileNotFoundError(
@@ -330,34 +340,22 @@ def verify_apk(
     ) -> None:
         with ExitStack() as resources:
             output = resources.enter_context(log.open("wb")) if log else None
-            if windows_inputs is not None:
-                sandbox.run(
-                    args,
-                    cwd=project_root,
-                    env=environment,
-                    allow_loopback=allow_loopback,
-                    stdout=output,
-                    check=True,
-                )
-            else:
-                subprocess.run(
-                    sandbox.command(
-                        args,
-                        cwd=project_root,
-                        env=environment,
-                        allow_loopback=allow_loopback,
-                    ),
-                    stdout=output,
-                    check=True,
-                )
+            sandbox.run(
+                args,
+                cwd=project_root,
+                env=environment,
+                allow_loopback=allow_loopback,
+                stdout=output,
+                check=True,
+            )
 
     build_tools = f"{sdk_root}/build-tools/36.0.0"
     # The Gradle distribution's optional native services target glibc.
     native_options = (
         ["-Dorg.gradle.native=false"] if host_triplet().endswith("-musl") else []
     )
-    batch = ".bat" if windows_inputs is not None else ""
-    exe = ".exe" if windows_inputs is not None else ""
+    batch = ".bat" if sys.platform == "win32" else ""
+    exe = ".exe" if sys.platform == "win32" else ""
     run(
         [
             f"{gradle_root}/bin/gradle{batch}",
@@ -370,7 +368,6 @@ def verify_apk(
             "-Dorg.gradle.vfs.watch=false",
             f"-Duser.home={home}",
             f"-Djava.io.tmpdir={temp}",
-            f"-Pandroid.aapt2FromMavenOverride={build_tools}/aapt2{exe}",
             "-Pandroid.builder.sdkDownload=false",
             ":jni-app:assembleDebug",
         ],
@@ -444,92 +441,14 @@ def verify_apk(
     print(f"Verified JNI APK: {project / apk}", flush=True)
 
 
-def verify_windows(
-    work: Path,
-    archive: Path,
-    host: str,
-    lock: SourceLock,
-    records: VerificationLock,
-) -> None:
-    revision = lock["revision"]
-    if source_override := os.environ.get("SDK_SOURCE"):
-        source = Path(source_override).resolve(strict=True)
-    else:
-        sdk_source = CACHE / "sdk-windows-source.tar.gz"
-        fetch(sdk_source, records["windows_sdk_source"])
-        source_root = work / "sdk-source"
-        with tarfile.open(sdk_source) as source_archive:
-            source_archive.extractall(source_root, filter="data")
-        (source,) = source_root.glob("sdk-*")
-    if inputs_override := os.environ.get("SDK_INPUTS"):
-        inputs = Path(inputs_override).resolve(strict=True)
-    else:
-        inputs = CACHE / "sdk-windows-inputs"
-        inputs.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            [sys.executable, source / "scripts/inputs.py", "--out", inputs],
-            check=True,
-        )
-    sdk_entry = records["sdk"][host]
-    if bundle := os.environ.get("SDK_BUNDLE"):
-        sdk_bundle = Path(bundle).resolve(strict=True)
-        if sha256_file(sdk_bundle) != sdk_entry["sha256"]:
-            raise ValueError(f"SHA-256 mismatch for {sdk_bundle}")
-    else:
-        sdk_bundle = CACHE / sdk_entry["name"]
-        fetch(sdk_bundle, sdk_entry)
-    jdk = inputs / "jdk"
-    if (jdk / ".archive-sha256").read_text().strip() != records["jdk"][host]["sha256"]:
-        raise ValueError(f"Expected the locked JDK in {jdk}")
-    with tarfile.open(sdk_bundle) as package:
-        package.extractall(work, filter="data")
-    feed = work / "feed"
-    sdk = work / "installed"
-    sdk_lock = json.loads((source / "locks/release.json").read_text())
-
-    def install(destination: Path, packages: list[str]) -> None:
-        subprocess.run(
-            [
-                sys.executable,
-                source / "scripts/install_sdk.py",
-                "--feed",
-                feed,
-                "--destination",
-                destination,
-                "--jdk",
-                jdk,
-                "--manager",
-                inputs / "manager",
-                "--",
-                *packages,
-            ],
-            check=True,
-        )
-
-    install(sdk, sdk_lock["default_packages"])
-    # Keep only one set of SDK Manager installation archives on disk at a time.
-    for item in feed.glob("*.zip"):
-        item.unlink()
-    add_ndk_to_feed(feed, archive, revision, host, ndk_only=True)
-    side_by_side = work / "ndk-install"
-    install(side_by_side, [f"ndk;{revision}"])
-    (side_by_side / "ndk").rename(sdk / "ndk")
-    ndk = sdk / "ndk" / revision
-    if not (ndk / "package.xml").is_file():
-        raise ValueError(f"SDK Manager did not register NDK {revision}")
-    print(f"SDK Manager installed NDK {revision}", flush=True)
-    tools = ndk / "toolchains/llvm/prebuilt/windows-x86_64/bin"
-    verify_host_tools(tools, host)
-    readelf = tools / "llvm-readelf.exe"
-    verify_cmake(work, ndk, readelf, lock["abis"])
-    verify_apk(work, source, sdk, readelf, inputs / "gradle", windows_inputs=inputs)
-
-
 def main() -> None:
     lock = read_lock()
     revision = lock["revision"]
     host = host_triplet()
-    toolchain_dir = "darwin-x86_64" if host.endswith("-macos") else lock["host"]
+    windows = host.endswith("-windows")
+    toolchain_dir = {"darwin": "darwin-x86_64", "win32": "windows-x86_64"}.get(
+        sys.platform, lock["host"]
+    )
     archive = OUT / "dist" / package_name(lock, host)
     if not archive.is_file():
         raise FileNotFoundError(f"Run make build before verification: {archive}")
@@ -538,22 +457,37 @@ def main() -> None:
     records: VerificationLock = json.loads(
         (ROOT / "locks/verification.json").read_text()
     )
-    if host.endswith("-windows"):
-        verify_windows(work, archive, host, lock, records)
-        return
-    sdk_archive = CACHE / "sdk-source.tar.gz"
-    releases = {
-        "sdk": records["sdk"][host],
-        "jdk": records["jdk"][host],
-        "agp": records["agp"],
-    }
-    fetch_all(
-        [(sdk_archive, records["sdk_source"])]
-        + [(CACHE / entry["name"], entry) for entry in releases.values()]
+    if windows and (source_override := os.environ.get("SDK_SOURCE")):
+        source = Path(source_override).resolve(strict=True)
+    else:
+        sdk_archive = CACHE / "sdk-source.tar.gz"
+        fetch(sdk_archive, records["sdk_source"])
+        with tarfile.open(sdk_archive) as bundle:
+            bundle.extractall(work, filter="data")
+        (source,) = work.glob("sdk-*")
+    prepared = (
+        Path(os.environ["SDK_INPUTS"]).resolve(strict=True)
+        if windows and os.environ.get("SDK_INPUTS")
+        else None
     )
-    with tarfile.open(sdk_archive) as bundle:
-        bundle.extractall(work, filter="data")
-    (source,) = work.glob("sdk-*")
+    jdk = prepared / "jdk" if prepared else work / "jdk"
+    releases = {"agp": records["agp"]}
+    if windows and (bundle_override := os.environ.get("SDK_BUNDLE")):
+        sdk_bundle = Path(bundle_override).resolve(strict=True)
+        if sha256_file(sdk_bundle) != records["sdk"][host]["sha256"]:
+            raise ValueError(f"SHA-256 mismatch for {sdk_bundle}")
+        with tarfile.open(sdk_bundle) as bundle:
+            bundle.extractall(work / "sdk", filter="data")
+    else:
+        releases["sdk"] = records["sdk"][host]
+    if prepared:
+        if (jdk / ".archive-sha256").read_text().strip() != records["jdk"][host][
+            "sha256"
+        ]:
+            raise ValueError(f"Expected the locked JDK in {jdk}")
+    else:
+        releases["jdk"] = records["jdk"][host]
+    fetch_all([(CACHE / entry["name"], entry) for entry in releases.values()])
     for repo, entry in releases.items():
         with tarfile.open(CACHE / entry["name"]) as bundle:
             bundle.extractall(work / repo, filter="data")
@@ -563,70 +497,75 @@ def main() -> None:
         "-x86_64-linux-gnu.zip", f"-{host}.zip"
     )
     feed = work / "sdk/feed"
-    add_ndk_to_feed(feed, archive, revision, host)
-    with ZipFile(feed / cmdline_name) as bundle:
-        bundle.extractall(work / "bootstrap")
-    manager = work / "bootstrap/cmdline-tools"
-    (manager / "bin/sdkmanager").chmod(0o755)
+    if prepared:
+        manager = prepared / "manager"
+    else:
+        with ZipFile(feed / cmdline_name) as tools_archive:
+            tools_archive.extractall(work / "bootstrap")
+        manager = work / "bootstrap/cmdline-tools"
+        if not windows:
+            (manager / "bin/sdkmanager").chmod(0o755)
     sdk = work / "installed"
     interpreter = [sys.executable]
     if sys.platform == "darwin":
         interpreter[:0] = ["/usr/bin/arch", f"-{os.uname().machine}"]
-    subprocess.run(
-        [
-            *interpreter,
-            source / "scripts/install_sdk.py",
-            "--feed",
-            feed,
-            "--destination",
-            sdk,
-            "--jdk",
-            work / "jdk",
-            "--manager",
-            manager,
-            "--",
-            *sdk_lock["default_packages"],
-            f"ndk;{revision}",
-        ],
-        check=True,
-    )
+
+    def install(destination: Path, packages: list[str]) -> None:
+        subprocess.run(
+            [
+                *interpreter,
+                source / "scripts/install_sdk.py",
+                "--feed",
+                feed,
+                "--destination",
+                destination,
+                "--jdk",
+                jdk,
+                "--manager",
+                manager,
+                "--",
+                *packages,
+            ],
+            check=True,
+        )
+
+    if windows:
+        # Keep only one set of SDK Manager installation archives on disk at a time.
+        install(sdk, sdk_lock["default_packages"])
+        for item in feed.glob("*.zip"):
+            item.unlink()
+        add_ndk_to_feed(feed, archive, revision, host, ndk_only=True)
+        side_by_side = work / "ndk-install"
+        install(side_by_side, [f"ndk;{revision}"])
+        (side_by_side / "ndk").rename(sdk / "ndk")
+    else:
+        add_ndk_to_feed(feed, archive, revision, host)
+        install(sdk, [*sdk_lock["default_packages"], f"ndk;{revision}"])
     ndk = sdk / "ndk" / revision
     host_tools = ndk / "toolchains/llvm/prebuilt" / toolchain_dir / "bin"
-    readelf = host_tools / "llvm-readelf"
+    readelf = host_tools / ("llvm-readelf.exe" if windows else "llvm-readelf")
     if not (ndk / "package.xml").is_file():
         raise ValueError(f"SDK Manager did not register NDK {revision}")
     print(f"SDK Manager installed NDK {revision}", flush=True)
     verify_host_tools(host_tools, host)
     verify_cmake(work, ndk, readelf, lock["abis"])
 
-    maven = CACHE / "maven"
-    dependencies: dict[str, Input] = json.loads(
-        (source / "locks/verification.json").read_text()
-    )
-    fetch_all(
-        [(maven / "dependencies" / name, entry) for name, entry in dependencies.items()]
-    )
-    inputs = work / "maven"
-    inputs.mkdir()
-    if sys.platform == "darwin":
-        (inputs / "dependencies").symlink_to(
-            maven / "dependencies", target_is_directory=True
-        )
+    shutil.copytree(ROOT / "tests", work / "project")
+    prepare_maven(work, records)
+    if prepared:
+        gradle = prepared / "gradle"
     else:
-        (inputs / "dependencies").mkdir()
-    (agp,) = (work / "agp").glob("*/maven")
-    agp.rename(inputs / "agp")
-    gradle_inputs = components["gradle"]
-    gradle_archive = CACHE / gradle_inputs["name"]
-    fetch(gradle_archive, gradle_inputs)
-    with ZipFile(gradle_archive) as bundle:
-        bundle.extractall(work)
-        for member in bundle.infolist():
-            mode = (member.external_attr >> 16) & 0o777
-            if mode and not member.is_dir():
-                (work / member.filename).chmod(mode)
-    (gradle,) = (folder for folder in work.glob("gradle-*") if folder.is_dir())
-    verify_apk(work, source, sdk, readelf, gradle)
+        gradle_inputs = components["gradle"]
+        gradle_archive = CACHE / gradle_inputs["name"]
+        fetch(gradle_archive, gradle_inputs)
+        with ZipFile(gradle_archive) as gradle_zip:
+            gradle_zip.extractall(work)
+            for member in gradle_zip.infolist():
+                mode = (member.external_attr >> 16) & 0o777
+                if mode and not member.is_dir():
+                    (work / member.filename).chmod(mode)
+        (gradle,) = (folder for folder in work.glob("gradle-*") if folder.is_dir())
+    verify_apk(work, source, sdk, readelf, gradle, jdk)
 
 
 if __name__ == "__main__":
