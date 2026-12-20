@@ -2,7 +2,11 @@
 
 ## Shared Android files
 
-Build the Debian x86-64 NDK first. It produces the Android sysroot, compiler-rt builtins, libunwind and C++ libraries for all five device ABIs. Each other host combines those files with its own LLVM tools. Use the Debian ZIP from the same source revision for `BASE_PACKAGE`.
+Build the Debian x86-64 NDK first. It builds the Android sysroot stubs and startup objects and packages the [r28c AOSP target runtimes](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/bcc4cf4001bbf1b4a1c21a67d0bb6438d3a43d1e/clang-r530567e/) for all five device ABIs. Each other host combines those files with its own LLVM tools. Use the Debian ZIP from the same source revision for `BASE_PACKAGE`.
+
+The [upstream NDK build](https://android.googlesource.com/platform/ndk/+/805836ef53231ef86dd5fcc5652a1c28d74f4bc4/ndk/checkbuild.py) uses compiler-rt builtins and libunwind from `runtimes_ndk_cxx` and C++ libraries and configuration from `android_libc++/ndk`. Building libc++ against r28c's own startup objects changes the library shipped in APKs. The upstream runtime was linked with an earlier sysroot.
+
+The host compiler and linker are built from the r530567e sources and patches as version 19.0.1. Android targets use the reference build's `llvm.ident` string so that ELF `.comment` matches r28c. The host build does not enable PGO, BOLT, LTO or MLGO. The driver version, predefined version macro and DWARF producer retain the AOSStudio identity.
 
 ## Linux
 
@@ -19,7 +23,7 @@ For ARM64 or musl, install the host dependencies in the corresponding container 
 make build BASE_PACKAGE=/path/to/aosstudio-ndk-28.2.13676358-x86_64-linux-gnu.zip JOBS="$(nproc)"
 ```
 
-The build downloads its pinned inputs to `out/inputs/`. Run `make fetch` to cache them independently. The source lock records SHA-256 for files and stable archives. For Gitiles generated archives it records a digest over file paths, permissions, contents and symlink targets. Each host builds its compiler and linker. Debian builds the target libraries and link stubs. The public sysroot headers come from the pinned upstream header tree. The release manifest commit supplies the build and ZIP timestamp. The build remaps local compiler paths, and the ZIP gives executable files mode `0755` and all other files mode `0644`. The ZIP includes upstream notices. The source lock is recorded in the repository revision linked from the release.
+The build downloads its pinned inputs to `out/inputs/`. Run `make fetch` to cache them independently. The source lock records SHA-256 for files and stable archives. For Gitiles generated archives it records a digest over file paths, permissions, contents and symlink targets. Each host builds its compiler and linker. Debian assembles the shared Android files. The public sysroot headers come from the pinned upstream header tree. The release manifest commit supplies the build and ZIP timestamp. The build remaps local compiler paths, and the ZIP gives executable files mode `0755` and all other files mode `0644`. The ZIP includes upstream notices. The source lock is recorded in the repository revision linked from the release.
 
 The output is `out/dist/aosstudio-ndk-28.2.13676358-<host-triplet>.zip`. The host triplet comes from the build environment. Set `NDK_HOST` to assert the ABI when using a container. Nightly publishes each ZIP under its original filename. All four Linux packages use the r28 SDK layout's `toolchains/llvm/prebuilt/linux-x86_64` path for CMake and AGP compatibility. The binaries in that path are native to the host named in the ZIP filename. Intermediate files stay in the work directory printed by the build.
 
@@ -49,7 +53,7 @@ make host-llvm JOBS="$(nproc)"
 make build HOST_LLVM=out/host-llvm-x86_64-linux-gnu.tar.zst JOBS="$(nproc)"
 ```
 
-The archive contains the installed host tools and Clang resource headers. The NDK build checks the recorded host triplet, LLVM source, patch and build-script inputs before building the sysroot and Android runtimes. A branch can reuse each host archive from its draft Release across builds. Remove the matching `host-llvm-<host-triplet>.tar.zst` asset to rebuild after changing the host toolchain, LLVM sources or build options.
+The archive contains the installed host tools and Clang resource headers. The NDK build checks the recorded host triplet, LLVM source, patch and build-script inputs before packaging the Android files. A branch can reuse each host archive from its draft Release across builds. Remove the matching `host-llvm-<host-triplet>.tar.zst` asset to rebuild after changing the host toolchain, LLVM sources or build options.
 
 If a completed Build uploaded the LLVM artifact before its branch cache write failed, dispatch Build with that run ID in `host_llvm_run` to recover the artifact on the same branch. For a selected Windows ABI, the same input reruns verification of its uploaded NDK ZIP on the same branch. Windows verification retries do not publish Nightly assets.
 

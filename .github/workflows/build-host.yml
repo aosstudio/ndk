@@ -33,7 +33,7 @@ env:
 
 jobs:
   package:
-    name: ${{ inputs.base-package == '' && 'Build Android runtimes and package the Debian NDK' || 'Package the NDK' }}
+    name: ${{ inputs.base-package == '' && 'Build the Android sysroot and package the Debian NDK' || 'Package the NDK' }}
     runs-on: ${{ inputs.runner }}
     permissions:
       contents: read

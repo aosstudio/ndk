@@ -13,10 +13,10 @@ host_inputs() {
     printf '%s\n' "$NDK_HOST"
     jq -cS '{source_date_epoch, llvm: .archives["llvm-project.tar.gz"], patches}' locks/sources.json
     if [[ $NDK_HOST == *-macos ]]; then
-        shasum -a 256 scripts/build-host.sh
+        shasum -a 256 scripts/build-host.sh patches/clang-android-ident.patch
         xcodebuild -version
     else
-        sha256sum scripts/build-host.sh
+        sha256sum scripts/build-host.sh patches/clang-android-ident.patch
     fi
 }
 
@@ -133,8 +133,5 @@ abis=()
 while IFS= read -r abi; do
     abis+=("$abi")
 done < <(jq -r '.abis[]' locks/sources.json)
-for abi in "${abis[@]}"; do
-    bash scripts/build-runtimes.sh "$abi"
-done
 "$python" scripts/assemble-ndk.py --output "$ndk" "${abis[@]}"
 "$python" scripts/package.py "$ndk"
