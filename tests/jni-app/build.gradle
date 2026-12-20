@@ -1,6 +1,15 @@
+plugins {
+    id 'com.android.application' version '9.5.3'
+}
+
 android {
+    namespace = 'demo.jniapp'
+    compileSdk = 37
+    buildToolsVersion = '36.0.0'
     ndkVersion '28.2.13676358'
     defaultConfig {
+        minSdk = 24
+        targetSdk = 37
         ndk {
             abiFilters 'x86_64'
         }

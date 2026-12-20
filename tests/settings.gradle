@@ -1,0 +1,26 @@
+pluginManagement {
+    repositories {
+        maven { url = uri(new File(System.getenv('AOSSTUDIO_MAVEN'), 'agp')) }
+        maven {
+            url = uri(new File(System.getenv('AOSSTUDIO_MAVEN'), 'dependencies'))
+            metadataSources {
+                gradleMetadata()
+                mavenPom()
+            }
+        }
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        maven {
+            url = uri(new File(System.getenv('AOSSTUDIO_MAVEN'), 'dependencies'))
+            metadataSources {
+                gradleMetadata()
+                mavenPom()
+            }
+        }
+    }
+}
+
+include 'jni-app'
