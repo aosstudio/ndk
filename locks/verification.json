@@ -88,12 +88,12 @@
     }
   },
   "agp": {
-    "name": "aosstudio-agp-9.5.3-maven.tar.gz",
-    "url": "https://github.com/aosstudio/agp/releases/download/latest/aosstudio-agp-9.5.3-maven.tar.gz",
-    "sha256": "7cd92c69b0062407dff6bb5b49e8f054b9fcfa246e70ebaa9cb1b808881669e6"
+    "name": "aosstudio-agp-9.5.3-maven.zip",
+    "url": "https://github.com/aosstudio/agp/releases/download/latest/aosstudio-agp-9.5.3-maven.zip",
+    "sha256": "15db756acb8439d21e89005cdae50de529adaabf8cd24151445a7c9eefe979fe"
   },
   "agp_inputs": {
-    "url": "https://raw.githubusercontent.com/aosstudio/agp/83c49fd7ddf0184788411586ef838e88a993c25b/locks/inputs.json",
+    "url": "https://raw.githubusercontent.com/aosstudio/agp/7754c4a838b5e4cbd43374b50152508ccb501b63/locks/inputs.json",
     "sha256": "863d4c30467dd9ab6efdc342f6a41944b76d2d9316c80f39d8d0bee7f851247f"
   }
 }

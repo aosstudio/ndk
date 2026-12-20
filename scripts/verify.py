@@ -250,11 +250,13 @@ def prepare_maven(work: Path, records: VerificationLock) -> None:
         for name, entry in files.items()
         if name.startswith("dependencies/")
     ]
-    fetch_all(downloads)
+    agp_archive = CACHE / records["agp"]["name"]
+    fetch_all([(agp_archive, records["agp"]), *downloads])
     maven = work / "maven"
     maven.mkdir()
-    (agp,) = (work / "agp").glob("*/maven")
-    agp.rename(maven / "agp")
+    with ZipFile(agp_archive) as archive:
+        archive.extractall(work / "agp")
+    (work / "agp" / agp_archive.stem / "maven").rename(maven / "agp")
     digests = {p: sha256_file(p) for p in (maven / "agp").rglob("*") if p.is_file()}
     for cached, entry in downloads:
         dest = maven / cached.relative_to(CACHE / "maven")
@@ -471,7 +473,7 @@ def main() -> None:
         else None
     )
     jdk = prepared / "jdk" if prepared else work / "jdk"
-    releases = {"agp": records["agp"]}
+    releases: dict[str, ReleaseAsset] = {}
     if windows and (bundle_override := os.environ.get("SDK_BUNDLE")):
         sdk_bundle = Path(bundle_override).resolve(strict=True)
         if sha256_file(sdk_bundle) != records["sdk"][host]["sha256"]:
