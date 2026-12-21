@@ -10,7 +10,7 @@ The host compiler and linker are built from the r530567e sources and patches as 
 
 ## Linux
 
-Use a disk-backed checkout in Debian 13 for glibc or Alpine 3.24 for musl. Both support native builds on x86-64 and ARM64. Initialize `build-common` with `git submodule update --init`. The following commands build the Debian x86-64 package. Run the dependency installer as root inside the build container. Allow about 12 GiB of free disk space for the build and separate space for verification.
+Use a disk-backed checkout in Debian 13 for glibc or Alpine 3.24 for musl. Both support native builds on x86-64 and ARM64. Initialize `build-common` and `sdk` with `git submodule update --init`. The following commands build the Debian x86-64 package. Run the dependency installer as root inside the build container. Allow about 12 GiB of free disk space for the build and separate space for verification.
 
 ```sh
 sh scripts/install-host-deps.sh host-llvm
@@ -43,6 +43,10 @@ Both macOS packages use `toolchains/llvm/prebuilt/darwin-x86_64`, the path expec
 ## Select GitHub Actions build targets
 
 Run the Build workflow manually to choose host ABIs. It selects `x86_64-linux-gnu` by default. To build another subset, change the selected ABIs or choose `all` to build all eight. Build prepares the Debian base once per run, including when the selected hosts omit Debian. Only selected ZIPs are published. Windows verification retries reuse the uploaded ZIPs and skip the base build when no Unix hosts are selected. The two Windows jobs share the LLVM source archive prepared on Debian and build the host compiler on their respective native runners. A run on `main` updates the Nightly ZIPs for the selected ABIs once all of them pass verification. ZIPs for other ABIs stay available on the Nightly release.
+
+## Publish a versioned release
+
+Run **Release** on `main` with a positive `build_revision`, starting at `1`. The workflow reads the NDK revision and release name from `locks/sources.json`, checks the Nightly ZIP for every host in the Build matrix and publishes those eight files unchanged under `v<revision>-<build_revision>`. For example, r28c with revision 1 publishes as `v28.2.13676358-1`. Use a new build revision for changed contents.
 
 ## Reuse a host LLVM build
 
@@ -84,11 +88,9 @@ make verify
 
 On macOS, run `gmake verify` with Python matching the NDK architecture. CI uses Xcode 27.2 on the `xcode-27` runner. macOS verification uses the system sandbox and checks the Mach-O architecture and minimum deployment version.
 
-On Windows, run `make verify PYTHON=python.exe` with native GNU Make and Ninja on `PATH`. Verification uses the locked SDK source, Windows SDK bundle and verification inputs. To use existing inputs, set `SDK_SOURCE` to the Windows-capable SDK checkout, `SDK_INPUTS` to its prepared JDK, SDK Manager and Gradle directories, or `SDK_BUNDLE` to the matching SDK bundle. The verifier installs the NDK through SDK Manager, checks Windows executable architecture, builds the five device ABIs with CMake, and verifies a signed JNI APK built offline with AGP and ndk-build.
+On Windows, run `make verify PYTHON=python.exe` with native GNU Make and Ninja on `PATH`. To reuse prepared tools, set `SDK_INPUTS` to the SDK input directory containing `jdk`, `manager` and `gradle`. Windows verification checks the host executable architecture and installs the SDK and NDK in separate steps to limit peak disk usage.
 
-To verify with the macOS SDK PR artifacts, place the corresponding tarball in `out/verify-inputs/` under its original filename. Verification checks the cached archive against its locked SHA-256. [SDK PR #5 Build](https://github.com/aosstudio/sdk/actions/runs/47730276100)
-
-Verification selects the SDK and JDK for the native host. It adds the ZIP to a scratch SDK repository and installs it in the standard side-by-side NDK directory. Linux verification checks the host toolchain's ELF architecture and loader and applies the x86-64 ISA baseline check on x86-64. CMake builds all five Android target ABIs with both shared and static libc++. AGP and `ndk-build` build an x86-64 JNI APK in a network-isolated sandbox. The APK check covers its v2 signature, JNI symbol, C++ runtime, and 16 KiB page alignment. The verification lock pins the SDK, JDK and AGP Nightlies by SHA-256. All hosts use the Maven dependencies from the pinned AGP build and strict Gradle dependency verification.
+Initialize the submodules with `git submodule update --init` before verification. The SDK submodule supplies the installer and the locks for individual SDK packages, JDK, Gradle and AGP. The verifier builds a local repository from the four SDK ZIPs and the candidate NDK ZIP, then uses SDK Manager to install the NDK in its standard side-by-side directory. Linux verification checks the host toolchain's ELF architecture and loader and applies the x86-64 ISA baseline check on x86-64. CMake builds all five Android target ABIs with both shared and static libc++. AGP and `ndk-build` build an x86-64 JNI APK in a network-isolated sandbox. The APK check covers its v2 signature, JNI symbol, C++ runtime, and 16 KiB page alignment. All hosts use the Maven dependencies from the pinned AGP build and strict Gradle dependency verification.
 
 The CMake verification also feeds a native crash frame to the installed `ndk-stack` launcher. It checks that a matching ELF build ID resolves to the JNI function and source line and that a stale build ID produces a warning without a second symbolized frame. This check uses the x86-64 debug library and requires no emulator.
 

@@ -1,0 +1,34 @@
+{
+  "x86_64-linux-gnu": {
+    "runner": "ubuntu-26.04",
+    "image": "docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d"
+  },
+  "x86_64-linux-musl": {
+    "runner": "ubuntu-26.04",
+    "image": "docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+  },
+  "aarch64-linux-gnu": {
+    "runner": "ubuntu-26.04-arm",
+    "image": "docker.io/library/debian:trixie-20261123-slim@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b"
+  },
+  "aarch64-linux-musl": {
+    "runner": "ubuntu-26.04-arm",
+    "image": "docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29"
+  },
+  "aarch64-macos": {
+    "runner": "xcode-27",
+    "image": ""
+  },
+  "x86_64-macos": {
+    "runner": "xcode-27",
+    "image": ""
+  },
+  "x86_64-windows": {
+    "runner": "windows-2025-vs2026",
+    "architecture": "x64"
+  },
+  "aarch64-windows": {
+    "runner": "windows-11-vs2026-arm",
+    "architecture": "arm64"
+  }
+}
