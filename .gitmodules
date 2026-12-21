@@ -1,3 +1,6 @@
 [submodule "build-common"]
 	path = build-common
 	url = https://github.com/aosstudio/build-common.git
+[submodule "sdk"]
+	path = sdk
+	url = https://github.com/aosstudio/sdk.git

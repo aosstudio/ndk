@@ -1,5 +1,4 @@
 from contextlib import ExitStack
-import hashlib
 from importlib import import_module
 import json
 import os
@@ -8,9 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 from tempfile import mkdtemp
-from typing import TypedDict
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_STORED, ZipFile
 
@@ -36,56 +33,6 @@ HOST_LOADERS = {
     "aarch64-linux-gnu": "/lib/ld-linux-aarch64.so.1",
     "aarch64-linux-musl": "/lib/ld-musl-aarch64.so.1",
 }
-
-
-class VerificationLock(TypedDict):
-    sdk_source: Input
-    agp_inputs: Input
-    sdk: dict[str, ReleaseAsset]
-    jdk: dict[str, ReleaseAsset]
-    agp: ReleaseAsset
-
-
-def add_ndk_to_feed(
-    feed: Path, archive: Path, revision: str, host: str, *, ndk_only: bool = False
-) -> None:
-    (feed / archive.name).hardlink_to(archive)
-    with archive.open("rb") as stream:
-        checksum = hashlib.file_digest(stream, "sha1").hexdigest()
-    xsi = "http://www.w3.org/2001/XMLSchema-instance"
-    ET.register_namespace("xsi", xsi)
-    for index in sorted(feed.glob("repository2-*.xml")):
-        tree = ET.parse(index)
-        root = tree.getroot()
-        ET.register_namespace("s", root.tag.partition("}")[0][1:])
-        root.set("xmlns:g", "http://schemas.android.com/repository/android/generic/02")
-        path = f"ndk;{revision}"
-        for existing in root.findall("remotePackage"):
-            if ndk_only or existing.get("path") == path:
-                root.remove(existing)
-        item = ET.SubElement(root, "remotePackage", path=path)
-        ET.SubElement(item, "type-details", {f"{{{xsi}}}type": "g:genericDetailsType"})
-        version = ET.SubElement(item, "revision")
-        for name, part in zip(
-            ("major", "minor", "micro"), revision.split("."), strict=True
-        ):
-            ET.SubElement(version, name).text = part
-        ET.SubElement(item, "display-name").text = f"AOSStudio NDK {revision}"
-        choice = ET.SubElement(ET.SubElement(item, "archives"), "archive")
-        complete = ET.SubElement(choice, "complete")
-        ET.SubElement(complete, "size").text = str(archive.stat().st_size)
-        ET.SubElement(complete, "checksum", type="sha1").text = checksum
-        ET.SubElement(complete, "url").text = archive.name
-        host_os = host.split("-")[1]
-        ET.SubElement(choice, "host-os").text = (
-            "macosx" if host_os == "macos" else host_os
-        )
-        # SDK Manager sees the ARM CPU under Rosetta. The archive name pins Intel.
-        if host != "x86_64-macos":
-            ET.SubElement(choice, "host-arch").text = (
-                "x64" if host.startswith("x86_64-") else "aarch64"
-            )
-        tree.write(index, encoding="utf-8", xml_declaration=True)
 
 
 def elf_machine(elf: str) -> str:
@@ -240,7 +187,11 @@ def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
                 verify_ndk_stack(ndk, directory, elf)
 
 
-def prepare_maven(work: Path, records: VerificationLock) -> None:
+def prepare_maven(work: Path, source: Path) -> None:
+    records = json.loads((ROOT / "locks/verification.json").read_text())
+    agp: ReleaseAsset = json.loads((source / "locks/release.json").read_text())[
+        "components"
+    ]["agp"]
     # Pin the exact runtime dependency graph used to build the AGP release.
     lock = CACHE / "agp-inputs.json"
     fetch(lock, records["agp_inputs"])
@@ -250,8 +201,8 @@ def prepare_maven(work: Path, records: VerificationLock) -> None:
         for name, entry in files.items()
         if name.startswith("dependencies/")
     ]
-    agp_archive = CACHE / records["agp"]["name"]
-    fetch_all([(agp_archive, records["agp"]), *downloads])
+    agp_archive = CACHE / agp["name"]
+    fetch_all([(agp_archive, agp), *downloads])
     maven = work / "maven"
     maven.mkdir()
     with ZipFile(agp_archive) as archive:
@@ -456,93 +407,16 @@ def main() -> None:
         raise FileNotFoundError(f"Run make build before verification: {archive}")
     work = Path(mkdtemp(prefix="verify.", dir=OUT))
     print(f"Verification directory: {work}", flush=True)
-    records: VerificationLock = json.loads(
-        (ROOT / "locks/verification.json").read_text()
-    )
-    if windows and (source_override := os.environ.get("SDK_SOURCE")):
-        source = Path(source_override).resolve(strict=True)
-    else:
-        sdk_archive = CACHE / "sdk-source.tar.gz"
-        fetch(sdk_archive, records["sdk_source"])
-        with tarfile.open(sdk_archive) as bundle:
-            bundle.extractall(work, filter="data")
-        (source,) = work.glob("sdk-*")
-    prepared = (
-        Path(os.environ["SDK_INPUTS"]).resolve(strict=True)
-        if windows and os.environ.get("SDK_INPUTS")
-        else None
-    )
-    jdk = prepared / "jdk" if prepared else work / "jdk"
-    releases: dict[str, ReleaseAsset] = {}
-    if windows and (bundle_override := os.environ.get("SDK_BUNDLE")):
-        sdk_bundle = Path(bundle_override).resolve(strict=True)
-        if sha256_file(sdk_bundle) != records["sdk"][host]["sha256"]:
-            raise ValueError(f"SHA-256 mismatch for {sdk_bundle}")
-        with tarfile.open(sdk_bundle) as bundle:
-            bundle.extractall(work / "sdk", filter="data")
-    else:
-        releases["sdk"] = records["sdk"][host]
-    if prepared:
-        if (jdk / ".archive-sha256").read_text().strip() != records["jdk"][host][
-            "sha256"
-        ]:
-            raise ValueError(f"Expected the locked JDK in {jdk}")
-    else:
-        releases["jdk"] = records["jdk"][host]
-    fetch_all([(CACHE / entry["name"], entry) for entry in releases.values()])
-    for repo, entry in releases.items():
-        with tarfile.open(CACHE / entry["name"]) as bundle:
-            bundle.extractall(work / repo, filter="data")
-    sdk_lock = json.loads((source / "locks/release.json").read_text())
-    components = sdk_lock["components"]
-    cmdline_name = components["cmdline-tools"]["name"].replace(
-        "-x86_64-linux-gnu.zip", f"-{host}.zip"
-    )
-    feed = work / "sdk/feed"
-    if prepared:
-        manager = prepared / "manager"
-    else:
-        with ZipFile(feed / cmdline_name) as tools_archive:
-            tools_archive.extractall(work / "bootstrap")
-        manager = work / "bootstrap/cmdline-tools"
-        if not windows:
-            (manager / "bin/sdkmanager").chmod(0o755)
-    sdk = work / "installed"
+    source = ROOT / "sdk"
     interpreter = [sys.executable]
     if sys.platform == "darwin":
         interpreter[:0] = ["/usr/bin/arch", f"-{os.uname().machine}"]
-
-    def install(destination: Path, packages: list[str]) -> None:
-        subprocess.run(
-            [
-                *interpreter,
-                source / "scripts/install_sdk.py",
-                "--feed",
-                feed,
-                "--destination",
-                destination,
-                "--jdk",
-                jdk,
-                "--manager",
-                manager,
-                "--",
-                *packages,
-            ],
-            check=True,
-        )
-
-    if windows:
-        # Keep only one set of SDK Manager installation archives on disk at a time.
-        install(sdk, sdk_lock["default_packages"])
-        for item in feed.glob("*.zip"):
-            item.unlink()
-        add_ndk_to_feed(feed, archive, revision, host, ndk_only=True)
-        side_by_side = work / "ndk-install"
-        install(side_by_side, [f"ndk;{revision}"])
-        (side_by_side / "ndk").rename(sdk / "ndk")
-    else:
-        add_ndk_to_feed(feed, archive, revision, host)
-        install(sdk, [*sdk_lock["default_packages"], f"ndk;{revision}"])
+    subprocess.run(
+        [*interpreter, ROOT / "scripts/install-sdk.py", work, archive],
+        env=os.environ | {"SDK_HOST": host},
+        check=True,
+    )
+    sdk = work / "installed"
     ndk = sdk / "ndk" / revision
     host_tools = ndk / "toolchains/llvm/prebuilt" / toolchain_dir / "bin"
     readelf = host_tools / ("llvm-readelf.exe" if windows else "llvm-readelf")
@@ -553,21 +427,10 @@ def main() -> None:
     verify_cmake(work, ndk, readelf, lock["abis"])
 
     shutil.copytree(ROOT / "tests", work / "project")
-    prepare_maven(work, records)
-    if prepared:
-        gradle = prepared / "gradle"
-    else:
-        gradle_inputs = components["gradle"]
-        gradle_archive = CACHE / gradle_inputs["name"]
-        fetch(gradle_archive, gradle_inputs)
-        with ZipFile(gradle_archive) as gradle_zip:
-            gradle_zip.extractall(work)
-            for member in gradle_zip.infolist():
-                mode = (member.external_attr >> 16) & 0o777
-                if mode and not member.is_dir():
-                    (work / member.filename).chmod(mode)
-        (gradle,) = (folder for folder in work.glob("gradle-*") if folder.is_dir())
-    verify_apk(work, source, sdk, readelf, gradle, jdk)
+    prepare_maven(work, source)
+    prepared = os.environ.get("SDK_INPUTS") if windows else None
+    tools = Path(prepared).resolve(strict=True) if prepared else work
+    verify_apk(work, source, sdk, readelf, tools / "gradle", tools / "jdk")
 
 
 if __name__ == "__main__":
