@@ -14,6 +14,7 @@ Use a disk-backed checkout in Debian 13 for glibc or Alpine 3.24 for musl. Both 
 
 ```sh
 sh scripts/install-host-deps.sh host-llvm
+sh scripts/install-host-deps.sh build
 make build JOBS="$(nproc)"
 ```
 
@@ -22,6 +23,8 @@ For ARM64 or musl, install the host dependencies in the corresponding container 
 ```sh
 make build BASE_PACKAGE=/path/to/aosstudio-ndk-28.2.13676358-x86_64-linux-gnu.zip JOBS="$(nproc)"
 ```
+
+Linux assembly uses `patchelf` and the distribution packages pinned in `locks/linux-runtime.json`. The host LLVM tools load libgcc, libstdc++, zlib and Zstandard from the adjacent `lib` directory. Their notices live under the host toolchain’s `licenses/linux-runtime`. Only the target sysroot, Android runtimes and selected wrappers are reused from the base toolchain, so its Linux libraries are never copied to another host.
 
 The build downloads its pinned inputs to `out/inputs/`. Run `make fetch` to cache them independently. The source lock records SHA-256 for files and stable archives. For Gitiles generated archives it records a digest over file paths, permissions, contents and symlink targets. Each host builds its compiler and linker. Debian assembles the shared Android files. The public sysroot headers come from the pinned upstream header tree. The release manifest commit supplies the build and ZIP timestamp. The build remaps local compiler paths, and the ZIP gives executable files mode `0755` and all other files mode `0644`. The ZIP includes upstream notices. The source lock is recorded in the repository revision linked from the release.
 

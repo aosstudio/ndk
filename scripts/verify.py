@@ -11,6 +11,7 @@ from tempfile import mkdtemp
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_STORED, ZipFile
 
+from build_common.elf import check_elf, elf_files
 from build_common.fetch import sha256_file
 
 from host import host_triplet
@@ -27,12 +28,6 @@ MACHINES = {
     "riscv64": "RISC-V",
 }
 GRADLE_VERIFICATION = "https://schema.gradle.org/dependency-verification"
-HOST_LOADERS = {
-    "x86_64-linux-gnu": "/lib64/ld-linux-x86-64.so.2",
-    "x86_64-linux-musl": "/lib/ld-musl-x86_64.so.1",
-    "aarch64-linux-gnu": "/lib/ld-linux-aarch64.so.1",
-    "aarch64-linux-musl": "/lib/ld-musl-aarch64.so.1",
-}
 
 
 def elf_machine(elf: str) -> str:
@@ -84,16 +79,9 @@ def verify_host_tools(tools: Path, host: str) -> None:
             raise ValueError(f"Clang default target {target} does not match {host}")
         return
 
-    elf = subprocess.check_output(
-        ["readelf", "--file-header", "--program-headers", "--wide", tools / "clang"],
-        text=True,
-    )
     arch = host.split("-", 1)[0]
-    if (
-        elf_machine(elf) != MACHINES["arm64-v8a" if arch == "aarch64" else arch]
-        or f"[Requesting program interpreter: {HOST_LOADERS[host]}]" not in elf
-    ):
-        raise ValueError(f"Clang does not match the expected native host {host}")
+    # Android runtime objects elsewhere in the toolchain are not host binaries.
+    check_elf(tools.parent, host, elf_files(tools))
     target = subprocess.check_output(
         [tools / "clang", "-dumpmachine"], text=True
     ).strip()
