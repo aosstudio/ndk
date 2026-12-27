@@ -124,6 +124,18 @@ def source_member(member: tarfile.TarInfo, target: str) -> tarfile.TarInfo | Non
     return tarfile.data_filter(member, target)
 
 
+def linux_runtime(host: str) -> dict[Path, Input]:
+    lock: dict[str, dict[str, Input]] = json.loads(
+        (ROOT / "locks/linux-runtime.json").read_bytes()
+    )
+    directory = CACHE / "linux-runtime"
+    files = {directory / host / name: info for name, info in lock[host].items()}
+    if host.endswith("-musl"):
+        files.update({directory / name: info for name, info in lock["musl"].items()})
+    fetch_all(list(files.items()))
+    return files
+
+
 def sources(directory: Path | None, *, host_llvm: bool) -> None:
     lock = read_lock()
     archives = lock["archives"]
@@ -194,6 +206,10 @@ def main() -> None:
     if args.source_epoch:
         print(read_lock()["source_date_epoch"])
     else:
+        if sys.platform == "linux" and args.stage is None and not args.host_llvm:
+            from host import host_triplet
+
+            linux_runtime(host_triplet())
         sources(args.stage, host_llvm=args.host_llvm)
 
 

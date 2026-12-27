@@ -6,10 +6,18 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
+import tarfile
 from typing import TypedDict
 from zipfile import ZipFile, ZipInfo
 
-from inputs import CACHE, CASE_INSENSITIVE_EXCLUDED_HEADERS, ROOT, fetch, read_lock
+from inputs import (
+    CACHE,
+    CASE_INSENSITIVE_EXCLUDED_HEADERS,
+    ROOT,
+    fetch,
+    linux_runtime,
+    read_lock,
+)
 
 WORK = Path(os.environ["NDK_WORK"])
 STAGE = WORK / "stage"
@@ -368,6 +376,46 @@ def assemble_from_base(ndk: Path, base: Path, host: Path) -> None:
         shutil.copyfile(mingw / notice, ndk / "licenses" / notice)
 
 
+def install_linux_runtime(toolchain: Path) -> None:
+    # Keep host libraries outside the Android sysroot and the reusable target payload.
+    stage = WORK / "linux-runtime"
+    stage.mkdir()
+    notices = toolchain / "licenses/linux-runtime"
+    notices.mkdir(parents=True)
+    packages = linux_runtime(NDK_HOST)
+    for archive in packages:
+        if archive.suffix == ".deb":
+            subprocess.run(["dpkg-deb", "-x", archive, stage], check=True)
+        elif archive.suffix == ".apk":
+            with tarfile.open(archive, ignore_zeros=True) as apk:
+                apk.extractall(
+                    stage,
+                    members=(m for m in apk if m.name.startswith("usr/lib/")),
+                    filter="data",
+                )
+        else:
+            shutil.copyfile(archive, notices / archive.name)
+    source = stage / "usr/lib"
+    if NDK_HOST.endswith("-gnu"):
+        source /= NDK_HOST
+        for name in ("gcc-14-base", "zlib1g", "libzstd1"):
+            shutil.copyfile(
+                stage / "usr/share/doc" / name / "copyright", notices / name
+            )
+        shutil.copyfile("/usr/share/common-licenses/GPL-3", notices / "GPL-3")
+    lib = toolchain / "lib"
+    for name in ("libgcc_s.so.1", "libstdc++.so.6", "libz.so.1", "libzstd.so.1"):
+        shutil.copyfile(source / name, lib / name)
+    # DT_RUNPATH on the executables does not cover libstdc++'s own imports.
+    subprocess.run(
+        ["patchelf", "--set-rpath", "$ORIGIN", lib / "libstdc++.so.6"], check=True
+    )
+    (notices / "README.txt").write_text(
+        "AOSStudio adjusted the libstdc++ search path for relocation.\n"
+        + "".join(f"{info['url']} {info['sha256']}\n" for info in packages.values())
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Assemble the source-built NDK.")
     parser.add_argument("--output", type=Path, required=True)
@@ -381,6 +429,8 @@ def main() -> None:
         assemble(args.output, args.abis)
     else:
         parser.error("Specify target ABIs or a base package with native host LLVM")
+    if "-linux-" in NDK_HOST:
+        install_linux_runtime(args.output / "toolchains/llvm/prebuilt" / HOST)
 
 
 if __name__ == "__main__":
