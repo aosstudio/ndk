@@ -1,4 +1,4 @@
-"""Restore or store the host LLVM archive in the branch draft Release."""
+"""Restore host LLVM from the branch or main, and store only on the branch."""
 
 from argparse import ArgumentParser
 from hashlib import sha256
@@ -20,9 +20,8 @@ def main() -> None:
     ref = os.environ["GITHUB_REF"]
     if not ref.startswith("refs/heads/"):
         raise ValueError(f"Expected a branch ref: {ref}")
-    cache = ReleaseCache(
-        os.environ["GITHUB_REPOSITORY"], ref.removeprefix("refs/heads/"), project="NDK"
-    )
+    repo = os.environ["GITHUB_REPOSITORY"]
+    cache = ReleaseCache(repo, ref.removeprefix("refs/heads/"), project="NDK")
     if args.operation == "prepare":
         release_id = cache.ensure()
         # A newly created draft can take a few seconds to appear in the list.
@@ -38,31 +37,40 @@ def main() -> None:
     inputs = subprocess.check_output(["bash", "scripts/build.sh", "host-llvm-inputs"])
     name = archive.name.removesuffix(".tar.zst")
     asset_name = f"{name}-{sha256(inputs).hexdigest()}.tar.zst"
-    release = cache.find()
     if args.operation == "store":
+        release = cache.find()
         if release is None:
             raise ValueError(f"Cache draft {cache.tag} was not prepared")
         cache.store(release, asset_name, archive)
         return
 
-    receipt = cache.lookup(release, asset_name) if release is not None else None
-    hit = False
-    if receipt is not None:
+    sources = [cache]
+    if cache.branch != "main":
+        sources.append(ReleaseCache(repo, "main", project="NDK"))
+    for source in sources:
+        receipt = source.lookup(source.find(), asset_name)
+        if receipt is None:
+            continue
         archive.parent.mkdir(parents=True, exist_ok=True)
         try:
-            cache.fetch(receipt, archive)
+            source.fetch(receipt, archive)
             subprocess.run(
                 ["bash", "scripts/build.sh", "check-host-llvm", archive], check=True
             )
-            hit = True
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             archive.unlink(missing_ok=True)
             print(
                 f"Ignoring unusable LLVM cache asset {asset_name}: {error}", flush=True
             )
+            continue
+        print(f"Restored {asset_name} from {source.tag}")
+        hit = True
+        break
+    else:
+        print(f"Cache miss for {asset_name}")
+        hit = False
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         print(f"hit={str(hit).lower()}", file=output)
-    print(f"{'Restored' if hit else 'Cache miss for'} {asset_name} in {cache.tag}")
 
 
 if __name__ == "__main__":
