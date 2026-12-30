@@ -3,8 +3,16 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: NDK version
+        required: true
+        type: choice
+        default: '28.2.13676358'
+        options:
+          - '28.2.13676358'
+          - '28.0.13004108'
       build_revision:
-        description: AOSStudio build revision for the locked NDK version
+        description: AOSStudio build revision for the selected NDK version
         required: true
         type: string
         default: '1'
@@ -20,11 +28,15 @@ jobs:
       contents: write
     concurrency:
       group: nightly-release
+      queue: max
     steps:
-      - name: Validate release revision
+      - name: Validate NDK version and release revision
         env:
+          VERSION: ${{ inputs.version }}
           BUILD_REVISION: ${{ inputs.build_revision }}
-        run: '[[ "$BUILD_REVISION" =~ ^[1-9][0-9]*$ ]]'
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BUILD_REVISION" =~ ^[1-9][0-9]*$ ]]
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,10 +46,14 @@ jobs:
         id: metadata
         shell: bash
         env:
+          VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(jq -er '.revision' locks/sources.json)
-          release_name=$(jq -er '.release_name' locks/sources.json)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          lock="locks/$VERSION.json"
+          version=$(jq -er --arg v "$VERSION" '.revision | select(. == $v)' "$lock")
+          release_name=$(jq -er '.release_name' "$lock")
+          IFS=. read -r major minor build <<< "$version"
           targets=$(jq -er 'keys[]' ci/targets.json)
           assets=()
           while read -r target; do
@@ -48,6 +64,10 @@ jobs:
             grep -Fx 'Pkg.Desc = Android NDK' <<< "$properties"
             grep -Fx "Pkg.Revision = $version" <<< "$properties"
             grep -Fx "Pkg.ReleaseName = $release_name" <<< "$properties"
+            header=$(unzip -p "$RUNNER_TEMP/$name" "ndk-$version/toolchains/llvm/prebuilt/*/sysroot/usr/include/android/ndk-version.h")
+            grep -Fx "#define __NDK_MAJOR__ $major" <<< "$header"
+            grep -Fx "#define __NDK_MINOR__ $minor" <<< "$header"
+            grep -Fx "#define __NDK_BUILD__ $build" <<< "$header"
             assets+=("$name")
           done <<< "$targets"
           printf '%s\n' 'assets<<EOF' "${assets[@]}" EOF >> "$GITHUB_OUTPUT"
@@ -62,5 +82,6 @@ jobs:
           build_revision: ${{ inputs.build_revision }}
           assets: ${{ steps.metadata.outputs.assets }}
           notes: >-
-            [NDK source lock](https://github.com/${{ github.repository }}/blob/v${{ steps.metadata.outputs.version }}-${{ inputs.build_revision }}/locks/sources.json)
+            [NDK source lock](https://github.com/${{ github.repository }}/blob/v${{ steps.metadata.outputs.version }}-${{ inputs.build_revision }}/locks/${{ steps.metadata.outputs.version }}.json)
+            · [Shared inputs](https://github.com/${{ github.repository }}/blob/v${{ steps.metadata.outputs.version }}-${{ inputs.build_revision }}/locks/common.json)
             · [Build instructions](https://github.com/${{ github.repository }}/blob/v${{ steps.metadata.outputs.version }}-${{ inputs.build_revision }}/docs/build.md)

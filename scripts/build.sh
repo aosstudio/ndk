@@ -11,12 +11,9 @@ export LC_ALL=C TZ=UTC
 
 host_inputs() {
     printf '%s\n' "$NDK_HOST"
-    jq -cS '{source_date_epoch, llvm: .archives["llvm-project.tar.gz"], patches}' locks/sources.json
+    "$python" scripts/inputs.py --host-inputs
     if [[ $NDK_HOST == *-macos ]]; then
-        shasum -a 256 scripts/build-host.sh patches/clang-android-ident.patch
         xcodebuild -version
-    else
-        sha256sum scripts/build-host.sh patches/clang-android-ident.patch
     fi
 }
 
@@ -49,8 +46,10 @@ if [[ $mode == check-host-llvm ]]; then
 fi
 
 NDK_HOST=$("$python" scripts/host.py)
-SOURCE_DATE_EPOCH=$("$python" scripts/inputs.py --source-epoch)
-export NDK_HOST SOURCE_DATE_EPOCH
+lock=$("$python" scripts/inputs.py --lock)
+SOURCE_DATE_EPOCH=$(jq -er '.source_date_epoch' <<< "$lock")
+LLVM_VERSION_PATCH=$(jq -er '.llvm_version | split(".")[2]' <<< "$lock")
+export NDK_HOST SOURCE_DATE_EPOCH LLVM_VERSION_PATCH
 
 if [[ $mode == build && $NDK_HOST != x86_64-linux-gnu ]]; then
     : "${BASE_PACKAGE:?Set BASE_PACKAGE to the matching Debian x86-64 NDK ZIP}"
@@ -73,6 +72,7 @@ if [[ $NDK_HOST == *-windows ]]; then
         mkdir -p "$NDK_WORK/source"
         tar --no-same-owner -xf "${WINDOWS_LLVM_SOURCE:?Set WINDOWS_LLVM_SOURCE to the prepared LLVM sources}" \
             -C "$NDK_WORK/source"
+        jq -er '.revision' <<< "$lock" | cmp "$NDK_WORK/source/ndk-version" -
         bash scripts/build-host.sh
         host_dir="$NDK_WORK/stage/host-llvm"
     else
@@ -132,6 +132,6 @@ fi
 abis=()
 while IFS= read -r abi; do
     abis+=("$abi")
-done < <(jq -r '.abis[]' locks/sources.json)
+done < <(jq -r '.abis[]' <<< "$lock")
 "$python" scripts/assemble-ndk.py --output "$ndk" "${abis[@]}"
 "$python" scripts/package.py "$ndk"

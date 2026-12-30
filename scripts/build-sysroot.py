@@ -110,7 +110,7 @@ def installed_targets() -> tuple[list[Target], dict[str, int]]:
 
 def install_headers() -> None:
     include = SYSROOT / "usr/include"
-    shutil.copytree(PILOT / "source/r28c-public-headers", include, dirs_exist_ok=True)
+    shutil.copytree(PILOT / "source/public-headers", include, dirs_exist_ok=True)
     subprocess.run(
         [
             sys.executable,

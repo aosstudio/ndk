@@ -1,4 +1,4 @@
-Use the r28c Android producer string for llvm.ident. The NDK's ELF
+Use the @NDK_RELEASE@ Android producer string for llvm.ident. The NDK's ELF
 .comment participates in byte-for-byte APK comparisons. Keep the host
 driver version, preprocessor macros and debug producer unchanged.
 
@@ -11,7 +11,7 @@ driver version, preprocessor macros and debug producer unchanged.
 -  std::string Version = getClangFullVersion();
 +  std::string Version =
 +      getTriple().isAndroid()
-+          ? "Android (13624864, +pgo, +bolt, +lto, +mlgo, based on r530567e) "
++          ? "Android (@ANDROID_BUILD@, +pgo, +bolt, +lto, +mlgo, based on @LLVM_REVISION@) "
 +            "clang version " CLANG_VERSION_STRING
 +            " (https://android.googlesource.com/"
 +            "toolchain/llvm-project 97a699bf4812a18fb657c2779f5296a4ab2694d2)"

@@ -1,8 +1,15 @@
 # AOSStudio NDK
 
-AOSStudio NDK provides source-built Clang and LLD, Android sysroots and AOSP target runtimes for CMake and ndk-build. Revision `28.2.13676358` corresponds to r28c.
+AOSStudio NDK provides source-built Clang and LLD, Android sysroots and AOSP target runtimes for CMake and ndk-build. The [build instructions](docs/build.md) cover r28c (the default) and r28.
 
-Android ELF files carry the r28c compiler identification in `.comment` for reproducible builds. Its optimization tags describe the reference compiler. Use `clang --version` to identify the installed host compiler.
+| Release | SDK package | Clang and LLD |
+| --- | --- | --- |
+| r28c | `ndk;28.2.13676358` | 19.0.1 |
+| r28 | `ndk;28.0.13004108` | 19.0.0 |
+
+You can install both revisions under the same SDK root. Set `ndkVersion = "28.0.13004108"` in the app module’s `android` block to select r28, or use `"28.2.13676358"` for r28c.
+
+Android ELF files carry the selected release’s compiler identification in `.comment` for reproducible builds. Its optimization tags describe the reference compiler. Use `clang --version` to identify the installed host compiler.
 
 ## Host targets
 

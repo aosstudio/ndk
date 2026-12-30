@@ -15,7 +15,17 @@ from build_common.elf import check_elf, elf_files
 from build_common.fetch import sha256_file
 
 from host import host_triplet
-from inputs import ROOT, Input, ReleaseAsset, fetch, fetch_all, read_lock
+from inputs import (
+    COMMON,
+    ROOT,
+    VERSION,
+    Input,
+    ReleaseAsset,
+    SourceLock,
+    fetch,
+    fetch_all,
+    read_lock,
+)
 from package import package_name
 
 OUT = ROOT / "out"
@@ -122,9 +132,14 @@ def verify_ndk_stack(ndk: Path, symbols: Path, elf: str) -> None:
         raise ValueError(f"Could not symbolize the JNI frame: {result}")
 
 
-def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
+def verify_cmake(work: Path, ndk: Path, readelf: Path, lock: SourceLock) -> None:
     source = ROOT / "tests/jni-app/src/main/jni"
-    for abi in abis:
+    version = lock["llvm_version"]
+    producer = (
+        f"Android ({lock['llvm_android_build']}, +pgo, +bolt, +lto, +mlgo, "
+        f"based on {lock['llvm_android_revision']}) clang version {version}"
+    )
+    for abi in lock["abis"]:
         api = "35" if abi == "riscv64" else "24"
         for stl in ("c++_shared", "c++_static"):
             directory = work / f"{abi}-{stl}"
@@ -166,23 +181,24 @@ def verify_cmake(work: Path, ndk: Path, readelf: Path, abis: list[str]) -> None:
                 raise ValueError(f"Unexpected CMake ELF for {abi} and {stl}: {machine}")
             # These strings survive AGP stripping and affect the packaged APK.
             if (
-                "based on r530567e) clang version 19.0.1" not in elf
-                or "Linker: LLD 19.0.1" not in elf
+                producer not in elf
+                or f"Linker: LLD {version}" not in elf
                 or "AOSStudio clang version" in elf
             ):
-                raise ValueError(f"Unexpected r28c ELF producer for {abi} and {stl}")
+                raise ValueError(
+                    f"Unexpected {lock['release_name']} ELF producer for {abi} and {stl}"
+                )
             if abi == "x86_64" and stl == "c++_shared":
                 verify_ndk_stack(ndk, directory, elf)
 
 
 def prepare_maven(work: Path, source: Path) -> None:
-    records = json.loads((ROOT / "locks/verification.json").read_text())
     agp: ReleaseAsset = json.loads((source / "locks/release.json").read_text())[
         "components"
     ]["agp"]
     # Pin the exact runtime dependency graph used to build the AGP release.
     lock = CACHE / "agp-inputs.json"
-    fetch(lock, records["agp_inputs"])
+    fetch(lock, COMMON["verification"]["agp_inputs"])
     files: dict[str, Input] = json.loads(lock.read_text())["files"]
     downloads = [
         (CACHE / "maven" / name, entry)
@@ -310,6 +326,7 @@ def verify_apk(
             f"-Duser.home={home}",
             f"-Djava.io.tmpdir={temp}",
             "-Pandroid.builder.sdkDownload=false",
+            f"-PndkVersion={VERSION}",
             ":jni-app:assembleDebug",
         ],
         allow_loopback=True,
@@ -412,7 +429,7 @@ def main() -> None:
         raise ValueError(f"SDK Manager did not register NDK {revision}")
     print(f"SDK Manager installed NDK {revision}", flush=True)
     verify_host_tools(host_tools, host)
-    verify_cmake(work, ndk, readelf, lock["abis"])
+    verify_cmake(work, ndk, readelf, lock)
 
     shutil.copytree(ROOT / "tests", work / "project")
     prepare_maven(work, source)

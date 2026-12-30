@@ -1,0 +1,106 @@
+{
+  "revision": "28.0.13004108",
+  "release_name": "r28",
+  "release_manifest": "https://android.googlesource.com/platform/manifest/+/50b1463b22f4ddde16f63dd0f6e8e81655ce5278/default.xml",
+  "source_date_epoch": 1738799924,
+  "llvm_android_revision": "r530567c",
+  "llvm_version": "19.0.0",
+  "llvm_android_build": "12896553",
+  "archives": {
+    "ndk.tar.gz": {
+      "url": "https://android.googlesource.com/platform/ndk/+archive/30143a99833e983ad4db73a9262f1b888136ca4b.tar.gz",
+      "license": "Apache-2.0",
+      "tree_sha256": "c47ce6b6ff427ac046ca09feb9dba38a740f0bdc37a0c7ba5e0d2121caa2eee8"
+    },
+    "public-headers.tar.gz": {
+      "url": "https://android.googlesource.com/platform/prebuilts/ndk/+archive/3f8299ada6384cd10d63a64e5988650aefd5b94d/platform/sysroot/usr/include.tar.gz",
+      "license": "File-level public header licenses and upstream sysroot NOTICE",
+      "tree_sha256": "e164f66218f2e2662aeb25ed6df5b7726114d33c19bda127864fb1bf9f09fb4d"
+    },
+    "android-libcxx.tar.gz": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/android_libc++/ndk.tar.gz",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "tree_sha256": "8ef6863dd4f192391afae6476bbfc0fa35699900f983e2032a79991bad83fe80"
+    },
+    "libcxx-headers.tar.gz": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/include/c++/v1.tar.gz",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "tree_sha256": "e0c1a14acc343c9d1e58b6b9289daa5919ec05cb34365332316da2ba0dbc180d"
+    }
+  },
+  "patches": {},
+  "files": {
+    "sysroot-NOTICE": {
+      "url": "https://android.googlesource.com/platform/prebuilts/ndk/+/3f8299ada6384cd10d63a64e5988650aefd5b94d/platform/sysroot/NOTICE?format=TEXT",
+      "sha256": "00342a7dc1370cd33e613f24e6367feb5c001c1858f8e14f73cc9b0ab106e6f5",
+      "license": "Upstream license notices",
+      "encoding": "base64"
+    },
+    "clang-NOTICE": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/NOTICE?format=TEXT",
+      "sha256": "f96f763beb66a7ba7a667647fc64c0226ace875e590c831fdd9579ec1c1d91e1",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/aarch64/libunwind.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/aarch64/libunwind.a?format=TEXT",
+      "sha256": "48e9d89b4d34ce6c5f095c7bdfa5a605dfd89e5ebf7e812f9a77e828b8330a0e",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/arm/libunwind.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/arm/libunwind.a?format=TEXT",
+      "sha256": "39b3f66e8076f10e01cef89fae8f189777d2ee1e07f6ed5051e0949a1995c9da",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/i386/libunwind.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/i386/libunwind.a?format=TEXT",
+      "sha256": "7ff2e0044f5b4793e5fd073cdff0d5ec221868f398579dd43ac4b30e17ce175c",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/libclang_rt.builtins-aarch64-android.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/libclang_rt.builtins-aarch64-android.a?format=TEXT",
+      "sha256": "a5402bbedc22684f97ef30b16bf7f1a55e5cb02f3a4f970ea1bc7136bc930c7f",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/libclang_rt.builtins-arm-android.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/libclang_rt.builtins-arm-android.a?format=TEXT",
+      "sha256": "5ced70d3a8e7497d111e153c5afb6f352c03a5ceeb8d6fbe71300780a8f72169",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/libclang_rt.builtins-i686-android.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/libclang_rt.builtins-i686-android.a?format=TEXT",
+      "sha256": "a5730cf0245dbaaaa90fc93fcf49694e29d5208a5afe1682b1a4b1c5e06a8f37",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/libclang_rt.builtins-riscv64-android.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/libclang_rt.builtins-riscv64-android.a?format=TEXT",
+      "sha256": "337f09d0592ee80c2904f9e51a370017f342c473736c2684fd5cd22ab51cdae0",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/libclang_rt.builtins-x86_64-android.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/libclang_rt.builtins-x86_64-android.a?format=TEXT",
+      "sha256": "ef8e9d43d9fcbe8e1a265b2d8324aa0a2ea6f3a6f58b0e35b92f83fd5035dc68",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/riscv64/libunwind.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/riscv64/libunwind.a?format=TEXT",
+      "sha256": "e53430d7c5790717fca21d488a36185ebb159874f0961a6f7f69ad7ec154aaaa",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    },
+    "runtimes_ndk_cxx/x86_64/libunwind.a": {
+      "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/866b00f239c959dc9d67c007dcd4cfd0af968a6b/clang-r530567c/runtimes_ndk_cxx/x86_64/libunwind.a?format=TEXT",
+      "sha256": "af2f2d09bbbf03ad9e5b81e63625c41ff64de2468d0ee52c7ad56b7650e68f7d",
+      "license": "Apache-2.0 WITH LLVM-exception and upstream notices",
+      "encoding": "base64"
+    }
+  }
+}
