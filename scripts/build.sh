@@ -72,7 +72,7 @@ if [[ $NDK_HOST == *-windows ]]; then
         mkdir -p "$NDK_WORK/source"
         tar --no-same-owner -xf "${WINDOWS_LLVM_SOURCE:?Set WINDOWS_LLVM_SOURCE to the prepared LLVM sources}" \
             -C "$NDK_WORK/source"
-        cmp "$NDK_WORK/source/ndk-version" <(jq -er '.revision' <<< "$lock")
+        jq -er '.revision' <<< "$lock" | cmp "$NDK_WORK/source/ndk-version" -
         bash scripts/build-host.sh
         host_dir="$NDK_WORK/stage/host-llvm"
     else
