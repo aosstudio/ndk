@@ -50,6 +50,9 @@ on:
       host_llvm_run:
         description: Recover host LLVM or verify an uploaded Windows ZIP from a Build on this branch
         type: string
+      base_run:
+        description: For macOS only, reuse the Debian NDK from a Build of this commit
+        type: string
 
 permissions:
   contents: read
@@ -64,9 +67,13 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      contents: read
     outputs:
       targets: ${{ steps.select.outputs.targets }}
-      unix: ${{ steps.select.outputs.unix }}
+      linux: ${{ steps.select.outputs.linux }}
+      macos: ${{ steps.select.outputs.macos }}
       debian: ${{ steps.select.outputs.debian }}
       base: ${{ steps.select.outputs.base }}
       windows: ${{ steps.select.outputs.windows }}
@@ -90,13 +97,34 @@ jobs:
             | if length == 0 then error("Select at least one NDK host ABI") else . end
           ' <<< "$hosts")
           debian=$(jq -c '."x86_64-linux-gnu"' <<< "$hosts")
-          unix=$(jq -c '[.[] | select(.host != "x86_64-linux-gnu" and (.host | endswith("-windows") | not))]' <<< "$targets")
+          linux=$(jq -c '[.[] | select(.host != "x86_64-linux-gnu" and (.host | contains("-linux-")))]' <<< "$targets")
+          macos=$(jq -c '[.[] | select(.host | endswith("-macos"))]' <<< "$targets")
           windows=$(jq -c '[.[] | select(.host | endswith("-windows"))]' <<< "$targets")
           base=$(jq -r --argjson inputs "$DISPATCH_INPUTS" '
-            ($inputs.host_llvm_run // "") == "" or any(.host | endswith("-windows") | not)
+            ($inputs.base_run // "") == "" and
+            (($inputs.host_llvm_run // "") == "" or any(.host | endswith("-windows") | not))
           ' <<< "$targets")
           printf 'debian=%s\nbase=%s\n' "$debian" "$base" >> "$GITHUB_OUTPUT"
-          printf 'targets=%s\nunix=%s\nwindows=%s\n' "$targets" "$unix" "$windows" >> "$GITHUB_OUTPUT"
+          printf 'targets=%s\nlinux=%s\nmacos=%s\nwindows=%s\n' "$targets" "$linux" "$macos" "$windows" >> "$GITHUB_OUTPUT"
+
+      - name: Check the Debian NDK source run
+        if: inputs.base_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_RUN: ${{ inputs.base_run }}
+          TARGETS: ${{ steps.select.outputs.targets }}
+        run: |
+          [[ "$BASE_RUN" =~ ^[1-9][0-9]*$ ]]
+          jq -e 'all(.host | endswith("-macos"))' <<< "$TARGETS"
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN"
+          gh api "$run" | jq -e '
+            .event == "workflow_dispatch" and .path == ".github/workflows/build.yml"
+            and .head_repository.full_name == env.GITHUB_REPOSITORY
+            and .head_branch == env.GITHUB_REF_NAME and .head_sha == env.GITHUB_SHA
+          '
+          gh api "$run/artifacts" | jq -e --arg name "aosstudio-ndk-$NDK_VERSION-x86_64-linux-gnu.zip" '
+            any(.artifacts[]; .name == $name and .expired == false)
+          '
 
   prepare-cache:
     name: Prepare branch LLVM cache
@@ -139,7 +167,7 @@ jobs:
   llvm:
     name: ${{ matrix.host }}
     needs: [plan, prepare-cache]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.unix != '[]' && (needs.prepare-cache.result == 'success' || needs.prepare-cache.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.linux != '[]' && (needs.prepare-cache.result == 'success' || needs.prepare-cache.result == 'skipped') }}
     permissions:
       actions: read
       contents: write
@@ -147,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.unix) }}
+        include: ${{ fromJSON(needs.plan.outputs.linux) }}
     uses: ./.github/workflows/build-llvm.yml
     with:
       version: ${{ inputs.version }}
@@ -172,14 +200,14 @@ jobs:
   target:
     name: ${{ matrix.host }}
     needs: [plan, llvm, base]
-    if: needs.plan.outputs.unix != '[]'
+    if: needs.plan.outputs.linux != '[]'
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.unix) }}
+        include: ${{ fromJSON(needs.plan.outputs.linux) }}
     uses: ./.github/workflows/build-host.yml
     with:
       version: ${{ inputs.version }}
@@ -187,6 +215,27 @@ jobs:
       runner: ${{ matrix.runner }}
       image: ${{ matrix.image }}
       base-package: ${{ needs.base.outputs.asset }}
+
+  macos:
+    name: ${{ matrix.host }}
+    needs: [plan, base]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.macos != '[]' && (needs.base.result == 'success' || inputs.base_run != '') }}
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.macos) }}
+    uses: ./.github/workflows/build-llvm.yml
+    with:
+      version: ${{ inputs.version }}
+      host: ${{ matrix.host }}
+      runner: ${{ matrix.runner }}
+      image: ${{ matrix.image }}
+      recovery-run: ${{ inputs.host_llvm_run }}
+      base-run: ${{ inputs.base_run }}
 
   windows-source:
     name: Prepare Windows LLVM sources
@@ -349,7 +398,7 @@ jobs:
           make verify
 
   publish:
-    needs: [plan, base, target, windows]
+    needs: [plan, base, target, windows, macos]
     if: ${{ !cancelled() && !failure() && github.ref == 'refs/heads/main' && (inputs.host_llvm_run == '' || needs.plan.outputs.windows == '[]') }}
     runs-on: ubuntu-26.04
     permissions:

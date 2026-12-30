@@ -63,7 +63,9 @@ Both macOS packages use `toolchains/llvm/prebuilt/darwin-x86_64`, the path expec
 
 ## Select GitHub Actions build targets
 
-Run **Build** manually to choose an NDK version and host ABIs. It selects `28.2.13676358` and `x86_64-linux-gnu` by default. To build another subset, change the selected ABIs or choose `all` to build all eight. Build prepares the Debian base once per run, including when the selected hosts omit Debian. Windows verification retries reuse the uploaded ZIPs and skip the base build when no Unix hosts are selected. The two Windows jobs share the LLVM source archive prepared on Debian and build the host compiler on their respective native runners. A run on `main` updates the Nightly ZIPs for the selected version and ABIs once all of them pass verification. ZIPs for other ABIs and versions stay available on Nightly.
+Run **Build** manually to choose an NDK version and host ABIs. It selects `28.2.13676358` and `x86_64-linux-gnu` by default. To build another subset, change the selected ABIs or choose `all` to build all eight. By default, Build prepares one Debian base for the selected hosts. Windows verification retries reuse the uploaded ZIPs and skip the base build when no Unix hosts are selected. The two Windows jobs share the LLVM source archive prepared on Debian and build the host compiler on their respective native runners. A run on `main` updates the Nightly ZIPs for the selected version and ABIs once all of them pass verification. ZIPs for other ABIs and versions stay available on Nightly.
+
+For a macOS-only run, enter the ID of a Build that uploaded the Debian x86-64 ZIP in `base_run`. The workflow checks the repository, branch, commit and NDK version before reusing the ZIP. Each macOS target builds LLVM, packages the NDK and verifies it on a single runner.
 
 ## Publish a versioned release
 
