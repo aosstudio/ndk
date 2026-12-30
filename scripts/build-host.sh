@@ -75,7 +75,7 @@ cmake -S "$pilot/source/llvm-project/llvm" -B "$build" -G Ninja \
     -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON \
     "-DLLVM_HOST_TRIPLE=$host_triple" \
     "${platform_args[@]}" \
-    -DLLVM_VERSION_PATCH=1 \
+    -DLLVM_VERSION_PATCH="$LLVM_VERSION_PATCH" \
     -DLLVM_VERSION_SUFFIX= \
     -DCLANG_VENDOR=AOSStudio \
     -DLLVM_APPEND_VC_REV=OFF \

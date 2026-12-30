@@ -3,6 +3,9 @@ name: Build one host LLVM
 on:
   workflow_call:
     inputs:
+      version:
+        required: true
+        type: string
       host:
         required: true
         type: string
@@ -20,6 +23,7 @@ defaults:
     shell: bash
 
 env:
+  NDK_VERSION: ${{ inputs.version }}
   NDK_HOST: ${{ inputs.host }}
   BUILD_IMAGE: ${{ inputs.image }}
   HOST_LLVM_ASSET: host-llvm-${{ inputs.host }}.tar.zst
@@ -34,7 +38,7 @@ jobs:
       contents: write
       packages: write
     concurrency:
-      group: ndk-host-llvm-${{ github.ref }}-${{ inputs.host }}
+      group: ndk-host-llvm-${{ github.ref }}-${{ inputs.version }}-${{ inputs.host }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,6 +89,8 @@ jobs:
 
       - name: Verify recovered LLVM inputs
         if: steps.restore.outputs.hit != 'true' && inputs.recovery-run != ''
+        env:
+          PYTHONPATH: build-common/python
         run: bash scripts/build.sh check-host-llvm "out/$HOST_LLVM_ASSET"
 
       - uses: ./build-common/actions/setup-oras

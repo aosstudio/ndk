@@ -123,6 +123,13 @@ def install_unix_wrapper(ndk: Path) -> None:
     launcher.chmod(0o755)
 
 
+def check_compiler(compiler: Path) -> None:
+    version = subprocess.check_output([compiler, "--version"], text=True)
+    clang_match = re.search(r"clang version (\d+\.\d+\.\d+)", version)
+    if clang_match is None or clang_match[1] != LOCK["llvm_version"]:
+        raise ValueError(f"Unexpected Clang version for NDK {REVISION}: {version}")
+
+
 def assemble(ndk: Path, requested: list[str]) -> None:
     source_abis: dict[str, AbiInfo] = json.loads(
         (SOURCE / "meta/abis.json").read_text()
@@ -135,11 +142,7 @@ def assemble(ndk: Path, requested: list[str]) -> None:
         )
 
     host = STAGE / "host-llvm"
-    version = subprocess.check_output([host / "bin/clang", "--version"], text=True)
-    clang_match = re.search(r"clang version (\d+\.\d+\.\d+)", version)
-    if clang_match is None:
-        raise ValueError(f"Cannot read Clang version from {version}")
-
+    check_compiler(host / "bin/clang")
     ndk.mkdir(parents=True, exist_ok=False)
     toolchain = ndk / "toolchains/llvm/prebuilt" / HOST
     shutil.copytree(host, toolchain)
@@ -209,7 +212,7 @@ def assemble(ndk: Path, requested: list[str]) -> None:
     )
     (ndk / "build/cmake/compiler_id.cmake").write_text(
         "".join(
-            f"set(CMAKE_{lang}_COMPILER_VERSION {clang_match[1]})\n"
+            f"set(CMAKE_{lang}_COMPILER_VERSION {LOCK['llvm_version']})\n"
             for lang in ("ASM", "C", "CXX")
         )
     )
@@ -287,6 +290,7 @@ def assemble_from_base(ndk: Path, base: Path, host: Path) -> None:
     prefix = PurePosixPath(f"ndk-{REVISION}")
     ndk.mkdir(parents=True)
     if windows:
+        check_compiler(host / "bin/clang.exe")
         shutil.copytree(host, ndk / toolchain, copy_function=copy_windows_tool)
     else:
         shutil.copytree(host, ndk / toolchain)
@@ -429,8 +433,16 @@ def main() -> None:
         assemble(args.output, args.abis)
     else:
         parser.error("Specify target ABIs or a base package with native host LLVM")
+    host = WINDOWS_TOOLCHAIN.name if NDK_HOST.endswith("-windows") else HOST
+    toolchain = args.output / "toolchains/llvm/prebuilt" / host
+    header = (toolchain / "sysroot/usr/include/android/ndk-version.h").read_text()
+    for field, value in zip(
+        ("MAJOR", "MINOR", "BUILD"), REVISION.split("."), strict=True
+    ):
+        if f"#define __NDK_{field}__ {value}" not in header.splitlines():
+            raise ValueError(f"Unexpected {field} in ndk-version.h for NDK {REVISION}")
     if "-linux-" in NDK_HOST:
-        install_linux_runtime(args.output / "toolchains/llvm/prebuilt" / HOST)
+        install_linux_runtime(toolchain)
 
 
 if __name__ == "__main__":

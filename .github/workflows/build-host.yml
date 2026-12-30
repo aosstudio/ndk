@@ -3,6 +3,9 @@ name: Build one host ABI
 on:
   workflow_call:
     inputs:
+      version:
+        required: true
+        type: string
       host:
         required: true
         type: string
@@ -26,6 +29,7 @@ defaults:
     shell: bash
 
 env:
+  NDK_VERSION: ${{ inputs.version }}
   NDK_HOST: ${{ inputs.host }}
   BUILD_IMAGE: ${{ inputs.image }}
   HOST_LLVM_ASSET: host-llvm-${{ inputs.host }}.tar.zst
@@ -86,11 +90,9 @@ jobs:
                 make build HOST_LLVM="out/$HOST_LLVM_ASSET" JOBS="$(nproc)"
               '
           fi
-          shopt -s nullglob
-          assets=(out/dist/aosstudio-ndk-*-"$NDK_HOST".zip)
-          test "${#assets[@]}" -eq 1
-          test -s "${assets[0]}"
-          printf 'asset=%s\n' "${assets[0]##*/}" >> "$GITHUB_OUTPUT"
+          asset="aosstudio-ndk-$NDK_VERSION-$NDK_HOST.zip"
+          test -s "out/dist/$asset"
+          printf 'asset=%s\n' "$asset" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

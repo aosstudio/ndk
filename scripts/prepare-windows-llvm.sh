@@ -14,8 +14,10 @@ esac
 work=$(mktemp -d "$root/out/windows-llvm.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 python=${PYTHON:-python3}
-epoch=$(jq -er '.source_date_epoch' locks/sources.json)
+lock=$("$python" scripts/inputs.py --lock)
+epoch=$(jq -er '.source_date_epoch' <<< "$lock")
 "$python" scripts/inputs.py --stage "$work" --host-llvm
+jq -er '.revision' <<< "$lock" > "$work/source/ndk-version"
 patch --batch --forward --fuzz=0 -p1 -d "$work/source/llvm-project" \
     -i "$root/patches/windows-llvm-installapi-vector.patch"
 
@@ -28,7 +30,7 @@ done
 tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
     "${excludes[@]}" --exclude=llvm-project/llvm/docs --exclude=llvm-project/clang/docs \
     --exclude=llvm-project/llvm/examples --exclude=llvm-project/lld/examples \
-    -C "$work/source" -czf "$work/windows-llvm-source.tar.gz" \
+    -C "$work/source" -czf "$work/windows-llvm-source.tar.gz" ndk-version \
     llvm-project/llvm llvm-project/clang llvm-project/lld llvm-project/cmake \
     llvm-project/third-party llvm-project/utils
 mv -- "$work/windows-llvm-source.tar.gz" out/

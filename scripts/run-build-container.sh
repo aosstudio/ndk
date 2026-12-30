@@ -13,4 +13,4 @@ if [[ ${ORAS_SETUP_OUTCOME:-} == success && -r $registry_config ]] && oras=$(com
 fi
 
 exec docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work \
-    --env NDK_HOST "${cache_args[@]}" "$@"
+    --env NDK_HOST --env NDK_VERSION "${cache_args[@]}" "$@"

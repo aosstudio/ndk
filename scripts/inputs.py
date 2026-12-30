@@ -3,7 +3,9 @@ from concurrent.futures import ThreadPoolExecutor
 from base64 import b64decode
 import hashlib
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -14,8 +16,10 @@ from build_common.fetch import fetch_verified, sha256_file
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "out/inputs"
-SOURCES = ROOT / "locks/sources.json"
-# Match r28c's Darwin and Windows sysroot installs.
+LOCKS = ROOT / "locks"
+COMMON = json.loads((LOCKS / "common.json").read_bytes())
+VERSION = os.environ.get("NDK_VERSION", "28.2.13676358")
+# Match the upstream Darwin and Windows sysroot installs.
 # https://android.googlesource.com/platform/ndk/+/805836ef53231ef86dd5fcc5652a1c28d74f4bc4/ndk/checkbuild.py
 CASE_INSENSITIVE_EXCLUDED_HEADERS = {
     "linux/netfilter/xt_CONNMARK.h",
@@ -49,6 +53,8 @@ class SourceLock(TypedDict):
     release_manifest: str
     source_date_epoch: int
     llvm_android_revision: str
+    llvm_android_build: str
+    llvm_version: str
     archives: dict[str, Input]
     patches: dict[str, Input]
     files: dict[str, Input]
@@ -56,8 +62,54 @@ class SourceLock(TypedDict):
 
 
 def read_lock() -> SourceLock:
-    result: SourceLock = json.loads(SOURCES.read_text(encoding="utf-8"))
+    path = LOCKS / f"{VERSION}.json"
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", VERSION) or not path.is_file():
+        raise ValueError(f"Unsupported NDK version: {VERSION}")
+    release = json.loads(path.read_bytes())
+    if release["revision"] != VERSION:
+        raise ValueError(f"Incorrect NDK version in {path}")
+    shared = COMMON["sources"]
+    for group in ("archives", "patches", "files"):
+        if shared[group].keys() & release[group].keys():
+            raise ValueError(f"Duplicate shared input in {path} ({group})")
+        release[group] = shared[group] | release[group]
+    result: SourceLock = shared | release
     return result
+
+
+def cached(group: str, name: str) -> Path:
+    directory = CACHE if name in COMMON["sources"][group] else CACHE / VERSION
+    return directory / group / name
+
+
+def ident_patch(lock: SourceLock) -> str:
+    return (
+        (ROOT / "patches/clang-android-ident.patch")
+        .read_text()
+        .replace("@NDK_RELEASE@", lock["release_name"])
+        .replace("@ANDROID_BUILD@", lock["llvm_android_build"])
+        .replace("@LLVM_REVISION@", lock["llvm_android_revision"])
+    )
+
+
+def host_inputs(lock: SourceLock) -> None:
+    # Hash the effective build settings so an unchanged toolchain remains reusable.
+    inputs = {
+        "source_date_epoch": lock["source_date_epoch"],
+        "llvm": lock["archives"]["llvm-project.tar.gz"],
+        "patches": lock["patches"],
+    }
+    print(json.dumps(inputs, sort_keys=True, separators=(",", ":")))
+    script = (
+        (ROOT / "scripts/build-host.sh")
+        .read_text()
+        .replace('"$LLVM_VERSION_PATCH"', lock["llvm_version"].split(".")[2])
+    )
+    for path, content in (
+        ("scripts/build-host.sh", script),
+        ("patches/clang-android-ident.patch", ident_patch(lock)),
+    ):
+        print(f"{hashlib.sha256(content.encode()).hexdigest()}  {path}")
 
 
 def tree_sha256(path: Path) -> str:
@@ -125,9 +177,7 @@ def source_member(member: tarfile.TarInfo, target: str) -> tarfile.TarInfo | Non
 
 
 def linux_runtime(host: str) -> dict[Path, Input]:
-    lock: dict[str, dict[str, Input]] = json.loads(
-        (ROOT / "locks/linux-runtime.json").read_bytes()
-    )
+    lock: dict[str, dict[str, Input]] = COMMON["linux_runtime"]
     directory = CACHE / "linux-runtime"
     files = {directory / host / name: info for name, info in lock[host].items()}
     if host.endswith("-musl"):
@@ -145,7 +195,7 @@ def sources(directory: Path | None, *, host_llvm: bool) -> None:
         files = {}
     fetch_all(
         [
-            (CACHE / group / name, entry)
+            (cached(group, name), entry)
             for group, entries in (
                 ("archives", archives),
                 ("patches", lock["patches"]),
@@ -162,23 +212,23 @@ def sources(directory: Path | None, *, host_llvm: bool) -> None:
         ("llvm-project.tar.gz", source),
         ("ndk.tar.gz", source / "ndk"),
         ("bionic.tar.gz", source / "bionic"),
-        ("r28c-headers.tar.gz", source / "r28c-public-headers"),
+        ("public-headers.tar.gz", source / "public-headers"),
         ("android-libcxx.tar.gz", source / "android-libcxx"),
         ("libcxx-headers.tar.gz", source / "libcxx-headers"),
     ):
         if filename in archives:
-            with tarfile.open(CACHE / "archives" / filename) as archive:
+            with tarfile.open(cached("archives", filename)) as archive:
                 archive.extractall(target, filter=source_member)
     (llvm,) = source.glob("llvm-project-*")
     llvm.rename(source / "llvm-project")
-    if files:
-        shutil.copytree(
-            CACHE / "files",
-            directory / "intake",
-            ignore=shutil.ignore_patterns(".fetch-*"),
-        )
-    patches = [CACHE / "patches" / filename for filename in lock["patches"]]
-    patches.append(ROOT / "patches/clang-android-ident.patch")
+    for name in files:
+        destination = directory / "intake" / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cached("files", name), destination)
+    patches = [cached("patches", filename) for filename in lock["patches"]]
+    ident = directory / "clang-android-ident.patch"
+    ident.write_text(ident_patch(lock))
+    patches.append(ident)
     for patch in patches:
         print(f"Applying {patch.name}", flush=True)
         subprocess.run(
@@ -196,21 +246,22 @@ def sources(directory: Path | None, *, host_llvm: bool) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Fetch and stage the pinned r28c sources."
-    )
+    parser = argparse.ArgumentParser(description="Fetch and stage pinned NDK sources.")
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--host-llvm", action="store_true")
-    parser.add_argument("--source-epoch", action="store_true")
+    parser.add_argument("--lock", action="store_true")
+    parser.add_argument("--host-inputs", action="store_true")
     args = parser.parse_args()
-    if args.source_epoch:
-        print(read_lock()["source_date_epoch"])
+    if args.lock:
+        print(json.dumps(read_lock()))
+    elif args.host_inputs:
+        host_inputs(read_lock())
     else:
+        sources(args.stage, host_llvm=args.host_llvm)
         if sys.platform == "linux" and args.stage is None and not args.host_llvm:
             from host import host_triplet
 
             linux_runtime(host_triplet())
-        sources(args.stage, host_llvm=args.host_llvm)
 
 
 if __name__ == "__main__":

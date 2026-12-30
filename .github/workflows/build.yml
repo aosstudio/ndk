@@ -3,6 +3,14 @@ name: Build
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: NDK version
+        required: true
+        type: choice
+        default: '28.2.13676358'
+        options:
+          - '28.2.13676358'
+          - '28.0.13004108'
       all:
         description: Build all supported host ABIs
         type: boolean
@@ -50,6 +58,9 @@ defaults:
   run:
     shell: bash
 
+env:
+  NDK_VERSION: ${{ inputs.version }}
+
 jobs:
   plan:
     runs-on: ubuntu-26.04
@@ -69,6 +80,8 @@ jobs:
         env:
           DISPATCH_INPUTS: ${{ toJSON(inputs) }}
         run: |
+          [[ "$NDK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          jq -e --arg v "$NDK_VERSION" '.revision == $v' "locks/$NDK_VERSION.json"
           hosts=$(cat ci/targets.json)
           targets=$(jq -c --argjson inputs "$DISPATCH_INPUTS" '
             [to_entries[] | .key as $host
@@ -117,6 +130,7 @@ jobs:
       packages: write
     uses: ./.github/workflows/build-llvm.yml
     with:
+      version: ${{ inputs.version }}
       host: x86_64-linux-gnu
       runner: ${{ fromJSON(needs.plan.outputs.debian).runner }}
       image: ${{ fromJSON(needs.plan.outputs.debian).image }}
@@ -136,6 +150,7 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.unix) }}
     uses: ./.github/workflows/build-llvm.yml
     with:
+      version: ${{ inputs.version }}
       host: ${{ matrix.host }}
       runner: ${{ matrix.runner }}
       image: ${{ matrix.image }}
@@ -148,6 +163,7 @@ jobs:
       packages: write
     uses: ./.github/workflows/build-host.yml
     with:
+      version: ${{ inputs.version }}
       host: x86_64-linux-gnu
       runner: ${{ fromJSON(needs.plan.outputs.debian).runner }}
       image: ${{ fromJSON(needs.plan.outputs.debian).image }}
@@ -166,6 +182,7 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.unix) }}
     uses: ./.github/workflows/build-host.yml
     with:
+      version: ${{ inputs.version }}
       host: ${{ matrix.host }}
       runner: ${{ matrix.runner }}
       image: ${{ matrix.image }}
@@ -339,11 +356,12 @@ jobs:
       contents: write
     concurrency:
       group: nightly-release
+      queue: max
     steps:
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: aosstudio-ndk-*.zip
+          pattern: aosstudio-ndk-${{ inputs.version }}-*.zip
           path: out/dist
           merge-multiple: true
 
@@ -353,15 +371,11 @@ jobs:
           TARGETS: ${{ needs.plan.outputs.targets }}
         run: |
           hosts=$(jq -r '.[].host' <<< "$TARGETS")
-          shopt -s nullglob
           assets=()
           while IFS= read -r host; do
-            packages=(out/dist/aosstudio-ndk-*-"$host".zip)
-            if [[ ${#packages[@]} -ne 1 || ! -s "${packages[0]:-}" ]]; then
-              printf 'Expected one nonempty NDK ZIP for %s.\n' "$host" >&2
-              exit 1
-            fi
-            assets+=("${packages[0]}")
+            package="out/dist/aosstudio-ndk-$NDK_VERSION-$host.zip"
+            test -s "$package" || { echo "Missing or empty NDK ZIP: $package" >&2; exit 1; }
+            assets+=("$package")
           done <<< "$hosts"
           printf '%s\n' 'assets<<EOF' "${assets[@]}" EOF >> "$GITHUB_OUTPUT"
 

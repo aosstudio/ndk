@@ -11,7 +11,7 @@ host=$(python.exe scripts/host.py)
 
 download() {
     local key=$1 digest url filename
-    read -r digest url < <(awk -v key="$key" '$1 == key { print $2, $3 }' locks/windows-inputs.tsv) || return
+    read -r digest url < <(jq -er --arg key "$key" '.windows_inputs[$key] | select(.) | [.sha256, .url] | @tsv' locks/common.json) || return
     filename="$tools/${url##*/}"
     curl --disable --fail --silent --show-error --location --retry 3 \
         --proto '=https' --proto-redir '=https' --output "$filename" "$url" || return
